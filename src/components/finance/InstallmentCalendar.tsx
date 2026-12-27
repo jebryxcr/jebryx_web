@@ -7,7 +7,7 @@ import { useQueries } from "@tanstack/react-query";
 import { dueDate, installmentSchedule, type RecurringPlan } from "@/lib/recurring";
 import { listarPagosRecurrentes } from "@/lib/api/planes-recurrentes";
 import { useCredentials, useText } from "@/lib/hooks";
-import { ErrorBox, Loading } from "@/components/ui";
+import { Button, ErrorBox, Loading } from "@/components/ui";
 import "@daypicker/react/style.css";
 import "@/installments.css";
 
@@ -16,9 +16,11 @@ const calendarDate = (value: string) => {
   return new Date(year, month - 1, day);
 };
 
-export default function InstallmentCalendar({ plans, children }: {
+export default function InstallmentCalendar({ plans, children, markPaid, busy }: {
   plans: RecurringPlan[];
   children: ReactNode;
+  markPaid: (id: string, sequence?: number) => Promise<void>;
+  busy: boolean;
 }) {
   const tr = useText();
   const installments = plans.filter((plan) => plan.kind === "installments");
@@ -28,12 +30,15 @@ export default function InstallmentCalendar({ plans, children }: {
       <div className="installment-calendar-heading">
         <h2><CalendarDays size={20} /> {tr("Calendario de cuotas", "Installment calendar")}</h2>
       </div>
-      <Schedule plans={installments}>{children}</Schedule>
+      <Schedule plans={installments} markPaid={markPaid} busy={busy}>{children}</Schedule>
     </section>
   );
 }
 
-function Schedule({ plans, children }: { plans: RecurringPlan[]; children: ReactNode }) {
+function Schedule({ plans, children, markPaid, busy }: {
+  plans: RecurringPlan[]; children: ReactNode;
+  markPaid: (id: string, sequence?: number) => Promise<void>; busy: boolean;
+}) {
   const tr = useText();
   const locale = tr("es", "en") === "es" ? es : enUS;
   const { token, profileId } = useCredentials();
@@ -45,7 +50,7 @@ function Schedule({ plans, children }: { plans: RecurringPlan[]; children: React
   const pendingHistory = histories.some((history) => history.isPending);
   const historyError = histories.find((history) => history.error)?.error;
   const schedule = plans.flatMap((plan, index) => installmentSchedule(plan, histories[index].data?.payments)
-    .map((entry) => ({ ...entry, planId: plan.id, planName: plan.name, total: plan.totalInstallments || 0 })))
+    .map((entry) => ({ ...entry, planId: plan.id, planName: plan.name, active: plan.active, total: plan.totalInstallments || 0 })))
     .sort((left, right) => left.date.localeCompare(right.date) || left.planName.localeCompare(right.planName));
   const [month, setMonth] = useState(() => {
     const initialPlan = plans.find((plan) => plan.paidCount < (plan.totalInstallments || 0)) || plans[0];
@@ -131,6 +136,11 @@ function Schedule({ plans, children }: { plans: RecurringPlan[]; children: React
                       ? entry.historical ? tr("Pagada antes de registrar el plan", "Paid before adding the plan")
                         : entry.paidAt ? `${tr("Pago registrado", "Payment recorded")}: ${format(new Date(entry.paidAt), "d MMM yyyy", { locale })}` : tr("Pago registrado", "Payment recorded")
                       : entry.date < today ? tr("Pendiente · Vencida", "Pending · Overdue") : tr("Pendiente de pago", "Awaiting payment")}</small>
+                    {!entry.paid && <Button type="button" className="secondary small" disabled={busy || !entry.active}
+                      aria-label={`${tr("Marcar como pagado", "Mark as paid")}: ${entry.planName}, ${tr("cuota", "installment")} ${entry.sequence}`}
+                      onClick={() => void markPaid(entry.planId, entry.sequence)}>
+                      <Check size={15} />{tr("Marcar como pagado", "Mark as paid")}
+                    </Button>}
                   </div>
                 </li>
               ))}

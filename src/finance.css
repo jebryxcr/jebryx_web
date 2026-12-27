@@ -863,6 +863,8 @@
   font-size: 11px;
   color: var(--muted);
 }
+.finance-plan-pay-action { padding: 0 16px 8px; }
+.finance-plan-pay-action .button { width: 100%; }
 .finance-plan-card-details > span {
   display: flex;
   justify-content: space-between;

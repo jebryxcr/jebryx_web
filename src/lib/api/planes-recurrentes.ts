@@ -61,10 +61,11 @@ export const registrarPagoRecurrente = (
   token: string,
   profileId: string,
   id: string,
+  sequence?: number,
 ) =>
   apiRequest<{ plan: RecurringPlan; movementId: string }>(
     `${base}/${id}/pagos`,
-    { method: "POST", token, profileId },
+    { method: "POST", token, profileId, ...(sequence !== undefined ? { body: { sequence } } : {}) },
   );
 
 export const importarPlanesRecurrentes = (

@@ -140,8 +140,8 @@ export default function Movements({ create = false }: { create?: boolean }) {
       !(await confirm({
         title: tr("Eliminar movimiento", "Delete transaction"),
         message: tr(
-          "¿Eliminar este movimiento? También se actualizará el saldo de la cuenta.",
-          "Delete this transaction? The account balance will also be updated.",
+          "¿Eliminar este movimiento? Se actualizará el saldo de la cuenta. Si corresponde a una cuota o recurrencia, ese pago volverá a quedar pendiente.",
+          "Delete this transaction? The account balance will be updated. If it belongs to an installment or recurring plan, that payment will become pending again.",
         ),
       }))
     )

@@ -8,6 +8,7 @@ export type RecurringPlan = {
   startDate: string;
   nextDueDate?: string;
   schedulePaidCount?: number;
+  nextPaymentSequence?: number;
   amount: string;
   currencyId: string;
   accountId: string;
@@ -33,7 +34,9 @@ export function installmentSchedule(plan: RecurringPlan, payments: InstallmentPa
   return Array.from({ length: Math.min(120, Math.max(0, plan.totalInstallments || 0)) }, (_, index) => {
     const sequence = index + 1;
     const payment = records.get(sequence);
-    const paid = sequence <= plan.paidCount;
+    const paid = plan.nextPaymentSequence !== undefined
+      ? sequence < plan.nextPaymentSequence || !!payment
+      : sequence <= plan.paidCount;
     return {
       sequence,
       date: payment?.dueDate ?? dueDate({

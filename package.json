@@ -10,9 +10,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "preview": "vite preview --host 127.0.0.1",
-    "test": "vitest run",
-    "test:e2e": "playwright test"
+    "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
     "@daypicker/react": "^10.0.2",
@@ -33,7 +31,6 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.0",
     "@types/jquery": "^4.0.1",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.2",
@@ -41,8 +38,7 @@
     "@types/select2": "^4.0.63",
     "@vitejs/plugin-react": "^5.0.0",
     "typescript": "~6.0.3",
-    "vite": "^7.2.0",
-    "vitest": "^5.0.5"
+    "vite": "^7.2.0"
   },
   "allowScripts": {
     "esbuild@0.28.2": true

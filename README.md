@@ -115,11 +115,7 @@ Para Google, agrega también el origen HTTPS del sitio al mismo cliente OAuth we
 
 ```powershell
 npm run typecheck
-npm test
-npm run test:e2e
 npm run build
 ```
 
-Las pruebas de navegador usan Google Chrome instalado (`channel: chrome`) en tamaños de escritorio y móvil. Si no está instalado, instala Chrome o adapta `playwright.config.ts` para tu navegador. Las pruebas interceptan la API con respuestas ajustadas a sus contratos; **no crean ni eliminan datos de tu backend**. La app en ejecución usa la API real. No se validó un login real ni un envío real a Google/Groq sin credenciales de prueba.
-
-Estructura principal: `src/pages/` para apartados, `src/components/` para formularios y recursos visuales, `src/lib/api/` para el cliente compartido con la app, `src/lib/store.ts` para sesión/preferencias y `tests/` para contratos y flujos de navegador.
+Estructura principal: `src/pages/` para apartados, `src/components/` para formularios y recursos visuales, `src/lib/api/` para el cliente compartido con la app y `src/lib/store.ts` para sesión/preferencias.

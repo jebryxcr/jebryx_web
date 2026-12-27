@@ -4,6 +4,7 @@ import { Check, Eye, Pause, Play, Repeat2, Trash2 } from "lucide-react";
 import * as api from "@/lib/api/planes-recurrentes";
 import { dueDate, installmentSchedule, type RecurringPlan } from "@/lib/recurring";
 import InstallmentCalendar from "@/components/finance/InstallmentCalendar";
+import { useConfirm } from "@/components/Confirmation";
 import { currencyCode } from "@/lib/currency";
 import type { Cuenta } from "@/lib/api/cuentas";
 import type { Categoria } from "@/lib/api/categorias";
@@ -33,6 +34,7 @@ export default function Recurring() {
   const refresh = useRefresh();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const plans = useProfileQuery(
     ["planes-recurrentes"],
     api.listarPlanesRecurrentes,
@@ -173,10 +175,16 @@ export default function Recurring() {
     toast(tr("Plan guardado", "Plan saved"));
   };
   const catalogError = accounts.error || categories.error || currencies.error;
-  const pay = () => {
-    if (!selected) return;
+  const payPlan = (plan: RecurringPlan, sequence = plan.nextPaymentSequence ?? plan.paidCount + 1) => {
+    if (plan.nextPaymentSequence === undefined && sequence !== plan.paidCount + 1) {
+      setError(new Error(tr(
+        "El servicio de pagos necesita actualizarse antes de registrar una cuota diferente de la próxima pendiente.",
+        "The payment service needs to be updated before recording an installment other than the next pending one.",
+      )));
+      return;
+    }
     const account = accounts.data?.cuentas.find(
-      (a) => a.id === selected.accountId,
+      (a) => a.id === plan.accountId,
     );
     const currency = currencies.data?.monedas.find(
       (c) => currencyCode(c) === account?.color,
@@ -184,10 +192,10 @@ export default function Recurring() {
     if (
       !account ||
       account.archivada ||
-      currency?.id !== selected.currencyId ||
-      (selected.categoryId &&
+      currency?.id !== plan.currencyId ||
+      (plan.categoryId &&
         !categories.data?.categorias.some(
-          (c) => c.id === selected.categoryId && c.cuenta_id === account.id,
+          (c) => c.id === plan.categoryId && c.cuenta_id === account.id,
         ))
     ) {
       setError(
@@ -201,10 +209,27 @@ export default function Recurring() {
       setConfirmation(null);
       return;
     }
-    void run(
-      () => api.registrarPagoRecurrente(token, profileId, selected.id),
+    return run(
+      () => api.registrarPagoRecurrente(token, profileId, plan.id, sequence),
       tr("Pago registrado", "Payment recorded"),
     );
+  };
+  const pay = () => { if (selected) void payPlan(selected); };
+  const markPaid = async (id: string, sequence?: number) => {
+    if (busy) return;
+    const plan = plans.data?.plans.find((item) => item.id === id);
+    if (!plan) return;
+    const account = accounts.data?.cuentas.find((item) => item.id === plan.accountId);
+    const currency = currencies.data?.monedas.find((item) => item.id === plan.currencyId);
+    if (await confirm({
+      title: tr("Marcar pago como realizado", "Mark payment as completed"),
+      message: tr(
+        `Se registrará ${plan.name}${sequence ? ` · cuota ${sequence}` : ""} como gasto por ${financeMoney(plan.amount, currency?.simbolo || "", true)} en ${account?.nombre || "la cuenta del plan"}.`,
+        `${plan.name}${sequence ? ` · installment ${sequence}` : ""} will be recorded as a ${financeMoney(plan.amount, currency?.simbolo || "", true)} expense in ${account?.nombre || "the plan account"}.`,
+      ),
+      confirmLabel: tr("Marcar como pagado", "Mark as paid"),
+      tone: "primary",
+    })) await payPlan(plan, sequence);
   };
   const actions = selected && (
     <>
@@ -323,6 +348,7 @@ export default function Recurring() {
           "Manage recurring payments and installments in Settings. Tap a plan to view its details and actions.",
         )}
       </p>
+      {error != null && !editor && <ErrorBox error={error} />}
       {plans.isPending ? (
         <Loading />
       ) : plans.error ? (
@@ -338,7 +364,7 @@ export default function Recurring() {
           </p>
         </div>
       ) : (
-          <InstallmentCalendar plans={plans.data.plans}>
+          <InstallmentCalendar plans={plans.data.plans} markPaid={markPaid} busy={busy}>
           <section aria-label={tr("Mis planes", "My plans")}>
           <h2 className="finance-section-label">
             {tr("Mis planes", "My plans")}
@@ -404,6 +430,11 @@ export default function Recurring() {
                     <progress className="installment-progress" value={plan.paidCount} max={plan.totalInstallments || 1} aria-label={`${tr("Progreso", "Progress")}: ${plan.name}`} />
                   )}
                 </button>
+                {!done && plan.active && <div className="finance-plan-pay-action">
+                  <Button type="button" className="secondary small" disabled={busy} aria-label={`${tr("Marcar como pagado", "Mark as paid")}: ${plan.name}`} onClick={() => void markPaid(plan.id)}>
+                    <Check size={16} />{tr("Marcar como pagado", "Mark as paid")}
+                  </Button>
+                </div>}
                 <div className="row-actions">
                   <IconButton label={tr("Ver plan", "View plan")} onClick={() => open(plan.id, true)}><Eye size={16} /></IconButton>
                   <EditActions edit={() => open(plan.id)} />
