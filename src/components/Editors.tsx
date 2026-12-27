@@ -1,4 +1,10 @@
-import { useCatalogs, useCredentials, useRefresh, useText } from "@/lib/hooks";
+import {
+  useCatalogs,
+  useCredentials,
+  useProfileQuery,
+  useRefresh,
+  useText,
+} from "@/lib/hooks";
 import { createCuenta, updateCuenta, type Cuenta } from "@/lib/api/cuentas";
 import {
   createCategoria,
@@ -18,14 +24,19 @@ import {
 } from "@/lib/api/movimientos";
 import { listPresupuestos } from "@/lib/api/presupuestos";
 import { usePrefs } from "@/lib/store";
-import { ACCOUNT_CURRENCIES, currencyCode } from "@/lib/currency";
+import { currencyCode } from "@/lib/currency";
 import { ErrorBox, Loading, Modal, useToast } from "./ui";
-import { ResourceForm, type FieldSpec } from "./ResourceForm";
+import AccountForm from "./finance/AccountForm";
+import { CategoryForm, BudgetForm } from "./finance/CategoryBudgetForm";
+import { FinanceSheet } from "./finance/FinanceUI";
 import MovementForm from "./MovementForm";
 import { useConfirm } from "./Confirmation";
 
 export type EditorKind =
-  "cuentas" | "categorias" | "presupuestos" | "movimientos";
+  | "cuentas"
+  | "categorias"
+  | "presupuestos"
+  | "movimientos";
 type EditorRecord = Cuenta | Categoria | Presupuesto | Movimiento;
 export default function Editor({
   kind,
@@ -33,12 +44,14 @@ export default function Editor({
   close,
   defaults = {},
   onCreated,
+  onDelete,
 }: {
   kind: EditorKind;
   record?: EditorRecord;
   close: () => void;
   defaults?: Record<string, string>;
   onCreated?: (id: string) => Promise<void>;
+  onDelete?: () => Promise<void>;
 }) {
   const tr = useText();
   const { token, profileId } = useCredentials();
@@ -47,213 +60,9 @@ export default function Editor({
   const toast = useToast();
   const confirm = useConfirm();
   const { prefs } = usePrefs();
-  const accountOptions = [
-    { value: "", label: tr("Selecciona una cuenta", "Select an account") },
-    ...(accounts.data?.cuentas
-      .filter(
-        (c) =>
-          !c.archivada ||
-          ("cuenta_id" in (record || {}) &&
-            (record as Movimiento).cuenta_id === c.id),
-      )
-      .map((c) => ({ value: c.id, label: `${c.nombre} · ${c.color || ""}` })) ||
-      []),
-  ];
-  const categoryOptions = [
-    { value: "", label: tr("Sin categoría", "Uncategorized") },
-    ...(categories.data?.categorias.map((c) => ({
-      value: c.id,
-      label: c.nombre,
-    })) || []),
-  ];
-  const currencyOptions = [
-    { value: "", label: tr("Selecciona una moneda", "Select a currency") },
-    ...(currencies.data?.monedas.map((c) => ({
-      value: c.id,
-      label: `${c.simbolo} · ${c.nombre}`,
-    })) || []),
-  ];
-  const iconOptions = [
-    ["utensils", tr("Comida", "Food")],
-    ["home", tr("Casa", "Home")],
-    ["car", tr("Transporte", "Transport")],
-    ["heart-pulse", tr("Salud", "Health")],
-    ["briefcase-business", tr("Trabajo", "Work")],
-    ["plane", tr("Viaje", "Travel")],
-    ["shirt", tr("Ropa", "Clothing")],
-    ["dumbbell", tr("Gimnasio", "Gym")],
-    ["graduation-cap", tr("Estudio", "Education")],
-    ["shopping-cart", tr("Compras", "Shopping")],
-    ["coffee", tr("Café", "Coffee")],
-    ["gamepad-2", tr("Juegos", "Games")],
-    ["gift", tr("Regalos", "Gifts")],
-    ["banknote", tr("Efectivo", "Cash")],
-    ["credit-card", tr("Tarjeta", "Card")],
-    ["landmark", tr("Banco", "Bank")],
-    ["smartphone", tr("Teléfono", "Phone")],
-    ["receipt", tr("Recibos", "Receipts")],
-    ["more-horizontal", tr("Otros", "Other")],
-  ].map(([value, label]) => ({ value, label }));
-  const fields: Record<EditorKind, FieldSpec[]> = {
-    cuentas: [
-      {
-        name: "nombre",
-        label: tr("Nombre de la cuenta", "Account name"),
-        required: true,
-        maxLength: 100,
-      },
-      {
-        name: "icono",
-        label: tr("Tipo de cuenta", "Account type"),
-        options: [
-          { value: "bank", label: tr("Banco", "Bank") },
-          { value: "wallet", label: tr("Efectivo", "Cash") },
-          { value: "credit", label: tr("Tarjeta de crédito", "Credit card") },
-          { value: "savings", label: tr("Ahorro", "Savings") },
-        ],
-      },
-      {
-        name: "color",
-        label: tr("Moneda de la cuenta", "Account currency"),
-        required: true,
-        options: [
-          ...new Set([
-            ...ACCOUNT_CURRENCIES.map((c) => c.code),
-            ...(currencies.data?.monedas.map((c) => currencyCode(c)!) || []),
-          ]),
-        ].map((value) => ({ value, label: value })),
-      },
-      {
-        name: "saldo",
-        label: tr("Saldo", "Balance"),
-        type: "number",
-        step: "0.01",
-        required: true,
-      },
-      {
-        name: "alias",
-        label: tr("Alias (opcional)", "Alias (optional)"),
-        maxLength: 100,
-      },
-      {
-        name: "digits",
-        label: tr("Últimos 4 dígitos (opcional)", "Last 4 digits (optional)"),
-        maxLength: 4,
-      },
-      { name: "hex_color", label: tr("Color", "Color"), type: "color" },
-      {
-        name: "fav",
-        label: tr("Marcar como favorita", "Mark as favorite"),
-        type: "checkbox",
-      },
-      {
-        name: "archivada",
-        label: tr("Cuenta archivada", "Archived account"),
-        type: "checkbox",
-      },
-    ],
-    categorias: [
-      {
-        name: "nombre",
-        label: tr("Nombre", "Name"),
-        required: true,
-        maxLength: 100,
-      },
-      { name: "icono", label: tr("Icono", "Icon"), options: iconOptions },
-      { name: "color", label: tr("Color", "Color"), type: "color" },
-      {
-        name: "cuenta_id",
-        label: tr("Cuenta vinculada", "Linked account"),
-        options: accountOptions,
-        required: true,
-      },
-    ],
-    presupuestos: [
-      {
-        name: "categoria_id",
-        label: tr("Categoría", "Category"),
-        options: [
-          {
-            value: "",
-            label: tr("Selecciona una categoría", "Select a category"),
-          },
-          ...categoryOptions.slice(1),
-        ],
-        required: true,
-      },
-      {
-        name: "moneda_id",
-        label: tr("Moneda", "Currency"),
-        options: currencyOptions,
-        required: true,
-      },
-      {
-        name: "monto",
-        label: tr("Límite mensual", "Monthly limit"),
-        type: "number",
-        min: 0.01,
-        step: "0.01",
-        required: true,
-      },
-    ],
-    movimientos: [
-      {
-        name: "tipo",
-        label: tr("Tipo de movimiento", "Transaction type"),
-        options: [
-          { value: "gasto", label: tr("Gasto", "Expense") },
-          { value: "ingreso", label: tr("Ingreso", "Income") },
-        ],
-      },
-      {
-        name: "monto",
-        label: tr("Monto", "Amount"),
-        type: "number",
-        min: 0.01,
-        step: "0.01",
-        required: true,
-      },
-      {
-        name: "moneda_id",
-        label: tr("Moneda", "Currency"),
-        options: currencyOptions,
-        required: true,
-      },
-      {
-        name: "categoria_id",
-        label: tr("Categoría", "Category"),
-        options: categoryOptions,
-        visibleWhen: (v) => v.tipo === "gasto",
-      },
-      {
-        name: "cuenta_id",
-        label: tr("Cuenta", "Account"),
-        options: accountOptions,
-        required: true,
-        disabledWhen: (v) => v.tipo === "gasto" && !!v.categoria_id,
-        hint: tr(
-          "Los gastos con categoría usan su cuenta vinculada.",
-          "Categorized expenses use the category’s linked account.",
-        ),
-      },
-      {
-        name: "descripcion",
-        label: tr("Descripción (opcional)", "Description (optional)"),
-        type: "textarea",
-        maxLength: 1000,
-      },
-    ],
-  };
-  const names = {
-    cuentas: tr("cuenta", "account"),
-    categorias: tr("categoría", "category"),
-    presupuestos: tr("presupuesto", "budget"),
-    movimientos: tr("movimiento", "transaction"),
-  };
-  if (record && kind === "cuentas")
-    fields.cuentas = fields.cuentas.filter((f) => f.name !== "saldo");
+  const budgets = useProfileQuery(["presupuestos"], listPresupuestos);
   const initial: Record<string, string> = {
-    hex_color: "#0f6e56",
+    hex_color: "",
     color: kind === "cuentas" ? "CRC" : "#0f6e56",
     saldo: "0",
     ...defaults,
@@ -268,18 +77,16 @@ export default function Editor({
       (record as Movimiento).descripcion ||
       (record as Movimiento).description ||
       "";
-  if (
-    initial.icono &&
-    !fields[kind]
-      .find((f) => f.name === "icono")
-      ?.options?.some((o) => o.value === initial.icono)
-  )
-    fields[kind]
-      .find((f) => f.name === "icono")
-      ?.options?.push({ value: initial.icono, label: initial.icono });
   const loading =
-    accounts.isPending || categories.isPending || currencies.isPending;
-  const catalogError = accounts.error || categories.error || currencies.error;
+    accounts.isPending ||
+    categories.isPending ||
+    currencies.isPending ||
+    (kind === "presupuestos" && budgets.isPending);
+  const catalogError =
+    accounts.error ||
+    categories.error ||
+    currencies.error ||
+    (kind === "presupuestos" && budgets.error);
   const normalize = (v: Record<string, string>, changed: string) => {
     if (kind !== "movimientos") return v;
     if (v.tipo === "ingreso") v.categoria_id = "";
@@ -310,7 +117,7 @@ export default function Editor({
         ...(record ? {} : { saldo: v.saldo }),
         alias: v.alias || null,
         digits: v.digits || null,
-        hex_color: v.hex_color,
+        hex_color: v.hex_color || null,
         fav: v.fav === "true",
         archivada: v.archivada === "true",
       };
@@ -337,8 +144,10 @@ export default function Editor({
         moneda_id: v.moneda_id,
         monto: v.monto,
         icono:
+          v.icono ||
           categories.data?.categorias.find((c) => c.id === v.categoria_id)
-            ?.icono || "wallet",
+            ?.icono ||
+          "wallet",
       };
       const result = record
         ? await updatePresupuesto(token, profileId, record.id, body)
@@ -388,7 +197,10 @@ export default function Editor({
           account &&
           adjusted < Number(v.monto) &&
           !(await confirm({
-            title: tr("La cuenta quedará en negativo", "The account will go negative"),
+            title: tr(
+              "La cuenta quedará en negativo",
+              "The account will go negative",
+            ),
             tone: "warning",
             confirmLabel: tr("Continuar con el gasto", "Continue with expense"),
             message: tr(
@@ -437,48 +249,93 @@ export default function Editor({
     toast(tr("Guardado correctamente", "Saved successfully"));
     if (onCreated) await onCreated(id);
   };
-  return (
-    <Modal
-      title={
-        kind === "movimientos"
-          ? record
+  const content = loading ? (
+    <Loading />
+  ) : catalogError ? (
+    <ErrorBox
+      error={catalogError}
+      retry={() => {
+        void accounts.refetch();
+        void categories.refetch();
+        void currencies.refetch();
+        void budgets.refetch();
+      }}
+    />
+  ) : kind === "movimientos" ? (
+    <MovementForm
+      initial={normalize(initial, "initial")}
+      normalize={normalize}
+      onSave={save}
+      close={close}
+      accounts={accounts.data?.cuentas || []}
+      categories={categories.data?.categorias || []}
+      currencies={currencies.data?.monedas || []}
+    />
+  ) : kind === "cuentas" ? (
+    <AccountForm
+      initial={initial}
+      editing={!!record}
+      onSave={save}
+      onDelete={onDelete}
+    />
+  ) : kind === "categorias" ? (
+    <CategoryForm
+      initial={initial}
+      editing={!!record}
+      onSave={save}
+      onDelete={onDelete}
+      accounts={accounts.data?.cuentas || []}
+    />
+  ) : (
+    <BudgetForm
+      initial={initial}
+      editing={!!record}
+      onSave={save}
+      onDelete={onDelete}
+      accounts={accounts.data?.cuentas || []}
+      categories={categories.data?.categorias || []}
+      currencies={currencies.data?.monedas || []}
+      budgets={budgets.data?.presupuestos || []}
+    />
+  );
+  if (kind === "movimientos")
+    return (
+      <Modal
+        title={
+          record
             ? tr("Editar movimiento", "Edit transaction")
             : tr("Nuevo movimiento", "New transaction")
-          : `${record ? tr("Editar", "Edit") : tr("Crear", "Create")} ${names[kind]}`
-      }
+        }
+        close={close}
+        className="movement-modal"
+      >
+        {content}
+      </Modal>
+    );
+  const titles = {
+    cuentas: record
+      ? tr("Editar cuenta", "Edit account")
+      : tr("Nueva cuenta", "New account"),
+    categorias: record
+      ? tr("Editar categoría", "Edit category")
+      : tr("Nueva categoría", "New category"),
+    presupuestos: record
+      ? tr("Editar presupuesto", "Edit budget")
+      : tr("Nuevo presupuesto", "New budget"),
+  };
+  return (
+    <FinanceSheet
+      title={titles[kind]}
       close={close}
-      className={kind === "movimientos" ? "movement-modal" : ""}
+      className={
+        kind === "cuentas"
+          ? "account-sheet"
+          : kind === "categorias"
+            ? "category-sheet"
+            : "budget-sheet"
+      }
     >
-      {loading ? (
-        <Loading />
-      ) : catalogError ? (
-        <ErrorBox
-          error={catalogError}
-          retry={() => {
-            void accounts.refetch();
-            void categories.refetch();
-            void currencies.refetch();
-          }}
-        />
-      ) : kind === "movimientos" ? (
-        <MovementForm
-          initial={normalize(initial, "initial")}
-          normalize={normalize}
-          onSave={save}
-          close={close}
-          accounts={accounts.data?.cuentas || []}
-          categories={categories.data?.categorias || []}
-          currencies={currencies.data?.monedas || []}
-        />
-      ) : (
-        <ResourceForm
-          fields={fields[kind]}
-          initial={normalize(initial, "initial")}
-          normalize={normalize}
-          close={close}
-          onSave={save}
-        />
-      )}
-    </Modal>
+      {content}
+    </FinanceSheet>
   );
 }

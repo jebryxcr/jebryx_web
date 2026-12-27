@@ -95,7 +95,11 @@ export async function apiRequest<T = unknown>(
     } catch {
       const message = response.ok
         ? "El backend respondió con un formato inválido."
-        : `El backend no devolvió JSON para ${path} (${response.status}). Revisa que el endpoint exista y responda application/json.`;
+        : response.status >= 500
+          ? `El servidor de Jebryx tuvo un error al procesar ${path} (${response.status}). Intenta de nuevo en unos minutos.`
+          : response.status === 401
+            ? "Tu sesión no es válida o expiró. Inicia sesión de nuevo."
+            : `La API no devolvió JSON para ${path} (${response.status}).`;
       throw new ApiError(message, response.status);
     }
   }

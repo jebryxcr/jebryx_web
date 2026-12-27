@@ -133,6 +133,7 @@ describe("JEBRYX_API contract", () => {
     );
     await expect(apiRequest("/api/v1/health")).rejects.toMatchObject({
       status: 502,
+      message: "El servidor de Jebryx tuvo un error al procesar /api/v1/health (502). Intenta de nuevo en unos minutos.",
     });
     await expect(apiRequest("/api/v1/health")).rejects.toMatchObject({
       status: 0,

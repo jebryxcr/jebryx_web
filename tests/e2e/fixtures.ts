@@ -424,6 +424,9 @@ export async function setup(page: Page, authenticated = true) {
           ...(resourceName === "presupuestos"
             ? { categoria: categories[0], moneda: currencies[0], gastado: 0 }
             : {}),
+          ...(resourceName === "planes-recurrentes"
+            ? { paidCount: 0, active: true, createdAt: "2026-10-18" }
+            : {}),
         };
         rows.push(row);
         return fulfill({ [resource.one]: row }, 201);

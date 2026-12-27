@@ -1,393 +1,635 @@
-import { useState } from "react";
-import { Check, Pause, Play, Plus, Repeat2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Check, Pause, Play, Repeat2, Trash2 } from "lucide-react";
 import * as api from "@/lib/api/planes-recurrentes";
 import { dueDate, type RecurringPlan } from "@/lib/recurring";
 import { currencyCode } from "@/lib/currency";
+import type { Cuenta } from "@/lib/api/cuentas";
+import type { Categoria } from "@/lib/api/categorias";
+import type { Moneda } from "@/lib/api/monedas";
 import {
-  localDate,
-  money,
   useCatalogs,
   useCredentials,
   useProfileQuery,
   useRefresh,
   useText,
 } from "@/lib/hooks";
+import { Button, ErrorBox, Field, Loading, useToast } from "@/components/ui";
+import DatePicker from "@/components/DatePicker";
 import {
-  Button,
-  Card,
-  EditActions,
-  Empty,
-  ErrorBox,
-  IconButton,
-  Loading,
-  Modal,
-  PageTitle,
-  Progress,
-  useToast,
-} from "@/components/ui";
-import { ResourceForm, type FieldSpec } from "@/components/ResourceForm";
-import { useConfirm } from "@/components/Confirmation";
+  AddResource,
+  FinanceForm,
+  FinanceHeader,
+  FinanceSheet,
+  financeMoney,
+  type Values,
+} from "@/components/finance/FinanceUI";
 
 export default function Recurring() {
   const tr = useText();
   const { token, profileId } = useCredentials();
   const refresh = useRefresh();
   const toast = useToast();
-  const confirm = useConfirm();
   const plans = useProfileQuery(
     ["planes-recurrentes"],
     api.listarPlanesRecurrentes,
   );
   const { accounts, categories, currencies } = useCatalogs();
-  const [editor, setEditor] = useState<RecurringPlan | "new" | null>(null);
-  const [filter, setFilter] = useState("all");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [editor, setEditor] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const list = (plans.data?.plans || []).filter(
-    (p) => filter === "all" || p.kind === filter,
+  const [confirmation, setConfirmation] = useState<"pay" | "delete" | null>(
+    null,
   );
-  const fields: FieldSpec[] = [
-    {
-      name: "name",
-      label: tr("Nombre del plan", "Plan name"),
-      required: true,
-      maxLength: 120,
-    },
-    {
-      name: "kind",
-      label: tr("Tipo", "Type"),
-      options: [
-        { value: "recurring", label: tr("Recurrente", "Recurring") },
-        { value: "installments", label: tr("Cuotas", "Installments") },
-      ],
-    },
-    {
-      name: "amount",
-      label: tr("Monto de cada pago", "Amount per payment"),
-      type: "number",
-      min: 0.01,
-      step: "0.01",
-      required: true,
-    },
-    {
-      name: "currencyId",
-      label: tr("Moneda", "Currency"),
-      options: [
-        { value: "", label: tr("Selecciona una moneda", "Select a currency") },
-        ...(currencies.data?.monedas.map((c) => ({
-          value: c.id,
-          label: `${c.simbolo} · ${c.nombre}`,
-        })) || []),
-      ],
-      required: true,
-    },
-    {
-      name: "accountId",
-      label: tr("Cuenta", "Account"),
-      options: [
-        { value: "", label: tr("Selecciona una cuenta", "Select an account") },
-        ...(accounts.data?.cuentas
-          .filter((c) => !c.archivada)
-          .map((c) => ({ value: c.id, label: c.nombre })) || []),
-      ],
-      required: true,
-    },
-    {
-      name: "categoryId",
-      label: tr("Categoría", "Category"),
-      options: [
-        { value: "", label: tr("Sin categoría", "Uncategorized") },
-        ...(categories.data?.categorias.map((c) => ({
-          value: c.id,
-          label: c.nombre,
-        })) || []),
-      ],
-    },
-    {
-      name: "frequency",
-      label: tr("Frecuencia", "Frequency"),
-      options: [
-        { value: "monthly", label: tr("Mensual", "Monthly") },
-        { value: "biweekly", label: tr("Cada 14 días", "Every 14 days") },
-        { value: "weekly", label: tr("Semanal", "Weekly") },
-      ],
-    },
-    {
-      name: "startDate",
-      label: tr("Primer vencimiento", "First due date"),
-      type: "date",
-      required: true,
-    },
-    {
-      name: "totalInstallments",
-      label: tr(
-        "Número de cuotas (solo planes de cuotas)",
-        "Number of installments (installment plans only)",
-      ),
-      type: "number",
-      min: 1,
-      step: "1",
-    },
-  ];
-  const run = async (id: string, fn: () => Promise<unknown>) => {
-    setBusy(id);
+  const selected = plans.data?.plans.find((p) => p.id === editor);
+  const complete =
+    !!selected &&
+    selected.kind === "installments" &&
+    selected.paidCount >= (selected.totalInstallments || 0);
+  const open = (id: string) => {
+    setConfirmation(null);
+    setError(null);
+    setEditor(id);
+  };
+  const close = () => {
+    setConfirmation(null);
+    setError(null);
+    setEditor(null);
+  };
+  const run = async (
+    fn: () => Promise<unknown>,
+    message: string,
+    shouldClose = false,
+  ) => {
+    if (busy) return;
+    setBusy(true);
     setError(null);
     try {
       await fn();
       await refresh();
+      setConfirmation(null);
+      toast(message);
+      if (shouldClose) close();
     } catch (err) {
       setError(err);
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
-  const initial: Record<string, string> = {
-    startDate: new Date().toLocaleDateString("en-CA"),
-    frequency: "monthly",
-  };
-  if (editor && editor !== "new")
-    for (const [key, value] of Object.entries(editor))
-      if (value != null) initial[key] = String(value);
-  const save = async (v: Record<string, string>) => {
+  const save = async (v: Values) => {
+    const account = accounts.data?.cuentas.find((c) => c.id === v.accountId);
+    const currency = currencies.data?.monedas.find(
+      (c) => currencyCode(c) === account?.color,
+    );
+    if (!account || !currency || account.archivada)
+      throw new Error(
+        tr(
+          "Selecciona una cuenta activa con una moneda disponible.",
+          "Select an active account with an available currency.",
+        ),
+      );
     if (
-      v.kind === "installments" &&
-      (!v.totalInstallments || !Number.isInteger(Number(v.totalInstallments)))
+      v.categoryId &&
+      !categories.data?.categorias.some(
+        (c) => c.id === v.categoryId && c.cuenta_id === account.id,
+      )
     )
       throw new Error(
         tr(
-          "Indica un número entero de cuotas.",
-          "Enter a whole number of installments.",
+          "La categoría debe pertenecer a la cuenta seleccionada.",
+          "The category must belong to the selected account.",
         ),
       );
-    const currency = currencies.data?.monedas.find(
-      (c) => c.id === v.currencyId,
-    );
-    const account = accounts.data?.cuentas.find((c) => c.id === v.accountId);
-    const code = currencyCode(currency);
-    if (account?.color && code && account.color !== code)
+    if (
+      v.kind === "installments" &&
+      (!Number.isInteger(Number(v.totalInstallments)) ||
+        Number(v.totalInstallments) < 1 ||
+        Number(v.totalInstallments) > 120 ||
+        Number(v.totalInstallments) < (selected?.paidCount || 0))
+    )
       throw new Error(
         tr(
-          "La moneda debe coincidir con la cuenta.",
-          "The currency must match the account.",
+          "Indica un número entero de cuotas mayor que cero.",
+          "Enter a whole number of installments greater than zero.",
         ),
       );
     const body: api.PlanRecurrenteInput = {
-      name: v.name,
+      name: v.name.trim(),
       kind: v.kind === "installments" ? "installments" : "recurring",
-      frequency: v.frequency as RecurringPlan["frequency"],
+      frequency:
+        v.kind === "installments"
+          ? "monthly"
+          : (v.frequency as RecurringPlan["frequency"]),
       startDate: v.startDate,
       amount: v.amount,
-      currencyId: v.currencyId,
-      accountId: v.accountId,
+      currencyId: currency.id,
+      accountId: account.id,
       categoryId: v.categoryId || null,
       totalInstallments:
         v.kind === "installments" ? Number(v.totalInstallments) : null,
     };
-    if (editor && editor !== "new")
-      await api.actualizarPlanRecurrente(token, profileId, editor.id, body);
+    if (selected)
+      await api.actualizarPlanRecurrente(token, profileId, selected.id, body);
     else await api.crearPlanRecurrente(token, profileId, body);
     await refresh();
-    setEditor(null);
+    close();
     toast(tr("Plan guardado", "Plan saved"));
   };
   const catalogError = accounts.error || categories.error || currencies.error;
-  return (
+  const pay = () => {
+    if (!selected) return;
+    const account = accounts.data?.cuentas.find(
+      (a) => a.id === selected.accountId,
+    );
+    const currency = currencies.data?.monedas.find(
+      (c) => currencyCode(c) === account?.color,
+    );
+    if (
+      !account ||
+      account.archivada ||
+      currency?.id !== selected.currencyId ||
+      (selected.categoryId &&
+        !categories.data?.categorias.some(
+          (c) => c.id === selected.categoryId && c.cuenta_id === account.id,
+        ))
+    ) {
+      setError(
+        new Error(
+          tr(
+            "La cuenta, categoría o moneda del plan cambió. Revisa sus datos antes de registrar el pago.",
+            "The plan account, category or currency changed. Review its details before recording payment.",
+          ),
+        ),
+      );
+      setConfirmation(null);
+      return;
+    }
+    void run(
+      () => api.registrarPagoRecurrente(token, profileId, selected.id),
+      tr("Pago registrado", "Payment recorded"),
+    );
+  };
+  const actions = selected && (
     <>
-      <PageTitle
-        title={tr("Recurrentes y cuotas", "Recurring & installments")}
-        subtitle={tr(
-          "Anticípate a los pagos que vienen.",
-          "Stay one step ahead of upcoming payments.",
-        )}
-        action={
-          <Button onClick={() => setEditor("new")}>
-            <Plus size={18} />
-            {tr("Nuevo plan", "New plan")}
-          </Button>
-        }
-      />
-      <div className="filters">
-        <div className="segmented">
-          {[
-            ["all", tr("Todos", "All")],
-            ["recurring", tr("Recurrentes", "Recurring")],
-            ["installments", tr("Cuotas", "Installments")],
-          ].map(([v, label]) => (
-            <button
-              className={filter === v ? "active" : ""}
-              key={v}
-              onClick={() => setFilter(v)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
       {error != null && <ErrorBox error={error} />}
+      {confirmation ? (
+        <div className="finance-confirmation">
+          <h3>
+            {confirmation === "pay"
+              ? tr("¿Registrar este pago?", "Record this payment?")
+              : tr("Eliminar plan", "Delete plan")}
+          </h3>
+          <p className="finance-muted">
+            {confirmation === "pay"
+              ? tr(
+                  "Se registrará el pago y se descontará de la cuenta.",
+                  "This payment will be recorded and deducted from the account.",
+                )
+              : tr(
+                  "Los pagos registrados se conservan.",
+                  "Recorded payments will be kept.",
+                )}
+          </p>
+          <div className="finance-form-actions">
+            <Button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => setConfirmation(null)}
+            >
+              {tr("Cancelar", "Cancel")}
+            </Button>
+            <Button
+              type="button"
+              busy={busy}
+              className={confirmation === "delete" ? "danger" : ""}
+              onClick={() =>
+                confirmation === "pay"
+                  ? pay()
+                  : void run(
+                      () =>
+                        api.eliminarPlanRecurrente(
+                          token,
+                          profileId,
+                          selected.id,
+                        ),
+                      tr("Plan eliminado", "Plan deleted"),
+                      true,
+                    )
+              }
+            >
+              {confirmation === "pay"
+                ? tr("Registrar pago", "Record payment")
+                : tr("Eliminar", "Delete")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {!complete && selected.active && (
+            <Button
+              type="button"
+              className="finance-secondary-action"
+              disabled={busy}
+              onClick={() => setConfirmation("pay")}
+            >
+              <Check size={19} />
+              {tr("Registrar pago", "Record payment")}
+            </Button>
+          )}
+          {!complete && (
+            <Button
+              type="button"
+              className="finance-secondary-action"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () =>
+                    api.actualizarPlanRecurrente(
+                      token,
+                      profileId,
+                      selected.id,
+                      { active: !selected.active },
+                    ),
+                  tr("Plan actualizado", "Plan updated"),
+                )
+              }
+            >
+              {selected.active ? <Pause size={19} /> : <Play size={19} />}
+              {selected.active
+                ? tr("Pausar plan", "Pause plan")
+                : tr("Reanudar plan", "Resume plan")}
+            </Button>
+          )}
+          <Button
+            type="button"
+            className="finance-secondary-action danger"
+            disabled={busy}
+            onClick={() => setConfirmation("delete")}
+          >
+            <Trash2 size={19} />
+            {tr("Eliminar plan", "Delete plan")}
+          </Button>
+        </>
+      )}
+    </>
+  );
+  return (
+    <div className="finance-page">
+      <FinanceHeader
+        title={tr("Recurrentes y cuotas", "Recurring & installments")}
+        simple
+      />
+      <p className="finance-intro">
+        {tr(
+          "Organiza tus pagos recurrentes y compras a cuotas. Registra cada pago para mantener tus cuentas al día.",
+          "Manage recurring payments and installments in Settings. Tap a plan to view its details and actions.",
+        )}
+      </p>
       {plans.isPending ? (
         <Loading />
       ) : plans.error ? (
         <ErrorBox error={plans.error} retry={() => void plans.refetch()} />
-      ) : list.length ? (
-        <div className="resource-grid">
-          {list.map((plan) => {
-            const currency = currencies.data?.monedas.find(
-              (c) => c.id === plan.currencyId,
-            );
-            const complete =
-              plan.kind === "installments" &&
-              plan.paidCount >= (plan.totalInstallments || 0);
-            return (
-              <Card key={plan.id}>
-                <div className="section-heading">
-                  <span className="category-icon">
-                    <Repeat2 size={22} />
-                  </span>
-                  <EditActions
-                    edit={() => setEditor(plan)}
-                    remove={async () => {
-                      if (
-                        await confirm({
-                          title: tr("Eliminar plan", "Delete plan"),
-                          message: tr(
-                            "¿Eliminar el plan? Los pagos registrados se conservan.",
-                            "Delete the plan? Recorded payments will be kept.",
-                          ),
-                        })
-                      )
-                        void run(plan.id, () =>
-                          api.eliminarPlanRecurrente(token, profileId, plan.id),
-                        );
-                    }}
-                  />
-                </div>
-                <h3>{plan.name}</h3>
-                <p>
-                  {plan.kind === "installments"
-                    ? tr("Plan de cuotas", "Installment plan")
-                    : tr("Pago recurrente", "Recurring payment")}{" "}
-                  ·{" "}
-                  {plan.frequency === "weekly"
-                    ? tr("Semanal", "Weekly")
-                    : plan.frequency === "biweekly"
-                      ? tr("Cada 14 días", "Every 14 days")
-                      : tr("Mensual", "Monthly")}
-                </p>
-                <h2>{money(plan.amount, currency?.simbolo || "")}</h2>
-                <p>
-                  {tr("Próximo pago", "Next payment")}:{" "}
-                  {complete
-                    ? tr("Completado", "Completed")
-                    : localDate(dueDate(plan))}
-                </p>
-                {plan.kind === "installments" && (
-                  <>
-                    <Progress
-                      value={
-                        (plan.paidCount / (plan.totalInstallments || 1)) * 100
-                      }
-                    />
-                    <small>
-                      {plan.paidCount} / {plan.totalInstallments}{" "}
-                      {tr("cuotas pagadas", "installments paid")}
-                    </small>
-                  </>
-                )}
-                <div className="card-footer">
-                  <Button
-                    className="secondary small"
-                    busy={busy === plan.id}
-                    disabled={!plan.active || complete || busy != null}
-                    onClick={async () => {
-                      if (
-                        await confirm({
-                          title: tr("Registrar pago", "Record payment"),
-                          tone: "primary",
-                          confirmLabel: tr("Registrar pago", "Record payment"),
-                          message: tr(
-                            "¿Registrar este pago y descontarlo de la cuenta?",
-                            "Record this payment and deduct it from the account?",
-                          ),
-                        })
-                      )
-                        void run(plan.id, () =>
-                          api.registrarPagoRecurrente(
-                            token,
-                            profileId,
-                            plan.id,
-                          ),
-                        );
-                    }}
-                  >
-                    <Check size={15} />
-                    {tr("Registrar pago", "Record payment")}
-                  </Button>
-                  <IconButton
-                    disabled={busy != null}
-                    label={
-                      plan.active
-                        ? tr("Pausar plan", "Pause plan")
-                        : tr("Reanudar plan", "Resume plan")
-                    }
-                    onClick={() =>
-                      void run(plan.id, () =>
-                        api.actualizarPlanRecurrente(
-                          token,
-                          profileId,
-                          plan.id,
-                          { active: !plan.active },
-                        ),
-                      )
-                    }
-                  >
-                    {plan.active ? <Pause size={18} /> : <Play size={18} />}
-                  </IconButton>
-                </div>
-                <span className="pill">
-                  {complete
-                    ? tr("Completado", "Complete")
-                    : plan.active
-                      ? tr("Activo", "Active")
-                      : tr("Pausado", "Paused")}
-                </span>
-              </Card>
-            );
-          })}
+      ) : !plans.data?.plans.length ? (
+        <div className="finance-empty">
+          <h3>{tr("Todavía no tienes planes", "No plans yet")}</h3>
+          <p>
+            {tr(
+              "Agrega un pago recurrente o una compra a cuotas para comenzar.",
+              "Add a recurring payment or an installment purchase to get started.",
+            )}
+          </p>
         </div>
       ) : (
-        <Empty
-          action={
-            <Button onClick={() => setEditor("new")}>
-              {tr("Crear mi primer plan", "Create my first plan")}
-            </Button>
-          }
-        />
+        <>
+          <h2 className="finance-section-label">
+            {tr("Tus planes", "Your plans")}
+          </h2>
+          <div className="finance-list">
+            {plans.data.plans.map((plan) => {
+              const currency = currencies.data?.monedas.find(
+                (c) => c.id === plan.currencyId,
+              );
+              const done =
+                plan.kind === "installments" &&
+                plan.paidCount >= (plan.totalInstallments || 0);
+              return (
+                <button
+                  type="button"
+                  className="finance-row finance-plan-row"
+                  key={plan.id}
+                  onClick={() => open(plan.id)}
+                >
+                  <span className="finance-plan-main">
+                    <span
+                      className="finance-initial"
+                      style={{
+                        color: "var(--accent)",
+                        background: "var(--accent-soft)",
+                      }}
+                    >
+                      <Repeat2 size={20} />
+                    </span>
+                    <span className="finance-grow">
+                      <h3>{plan.name}</h3>
+                      <small>
+                        {plan.kind === "installments"
+                          ? tr("Cuotas", "Installments")
+                          : tr("Recurrente", "Recurring")}{" "}
+                        ·{" "}
+                        {done
+                          ? tr("Completado", "Completed")
+                          : `${tr("Próximo pago", "Next payment")}: ${dueDate(plan)}`}
+                      </small>
+                    </span>
+                    <span className="finance-balance">
+                      {financeMoney(plan.amount, currency?.simbolo || "", true)}
+                    </span>
+                  </span>
+                  <small>
+                    {plan.paidCount}
+                    {plan.kind === "installments"
+                      ? `/${plan.totalInstallments}`
+                      : ""}{" "}
+                    {tr("pagos registrados", "payments recorded")} ·{" "}
+                    {plan.active
+                      ? tr("Activo", "Active")
+                      : tr("Pausado", "Paused")}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
+      <AddResource
+        onClick={() => open("new")}
+        disabled={plans.isPending || !!plans.error}
+      >
+        {tr("Nuevo plan", "New plan")}
+      </AddResource>
       {editor && (
-        <Modal
+        <FinanceSheet
           title={
-            editor === "new"
-              ? tr("Nuevo plan", "New plan")
-              : tr("Editar plan", "Edit plan")
+            selected
+              ? tr("Detalle del plan", "Plan details")
+              : tr("Nuevo plan", "New plan")
           }
-          close={() => setEditor(null)}
+          close={close}
         >
           {accounts.isPending ||
           categories.isPending ||
           currencies.isPending ? (
             <Loading />
           ) : catalogError ? (
-            <ErrorBox error={catalogError} />
+            <ErrorBox
+              error={catalogError}
+              retry={() => {
+                void accounts.refetch();
+                void categories.refetch();
+                void currencies.refetch();
+              }}
+            />
           ) : (
-            <ResourceForm
-              fields={fields}
-              initial={initial}
+            <PlanForm
+              key={editor}
+              plan={selected}
+              accounts={accounts.data?.cuentas || []}
+              categories={categories.data?.categorias || []}
+              currencies={currencies.data?.monedas || []}
               onSave={save}
-              close={() => setEditor(null)}
+              actions={actions}
+              actionBusy={busy}
             />
           )}
-        </Modal>
+        </FinanceSheet>
       )}
+    </div>
+  );
+}
+
+function PlanForm({
+  plan,
+  accounts,
+  categories,
+  currencies,
+  onSave,
+  actions,
+  actionBusy,
+}: {
+  plan?: RecurringPlan;
+  accounts: Cuenta[];
+  categories: Categoria[];
+  currencies: Moneda[];
+  onSave: (v: Values) => Promise<void>;
+  actions: ReactNode;
+  actionBusy: boolean;
+}) {
+  const tr = useText();
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const [v, setV] = useState<Values>(() => ({
+    name: plan?.name || "",
+    kind: plan?.kind || "recurring",
+    amount: plan?.amount || "",
+    startDate: plan?.startDate || today,
+    frequency: plan?.frequency || "monthly",
+    totalInstallments: String(plan?.totalInstallments || 3),
+    accountId: plan?.accountId || accounts.find((a) => !a.archivada)?.id || "",
+    categoryId: plan?.categoryId || "",
+  }));
+  const change = (key: string, value: string) =>
+    setV((prev) => ({ ...prev, [key]: value }));
+  const account = accounts.find((a) => a.id === v.accountId);
+  const currency = currencies.find((c) => currencyCode(c) === account?.color);
+  const complete =
+    !!plan &&
+    plan.kind === "installments" &&
+    plan.paidCount >= (plan.totalInstallments || 0);
+  const chips = (
+    label: string,
+    key: string,
+    options: { id: string; label: string }[],
+  ) => (
+    <>
+      <span className="finance-label">{label}</span>
+      <div className="finance-chip-group" role="group" aria-label={label}>
+        {options.map((o) => (
+          <button
+            type="button"
+            className={`finance-chip ${v[key] === o.id ? "selected" : ""}`}
+            aria-pressed={v[key] === o.id}
+            key={o.id}
+            onClick={() => {
+              change(key, o.id);
+              if (key === "accountId") change("categoryId", "");
+            }}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </>
+  );
+  const frequencyLabel = (frequency: string) =>
+    frequency === "weekly"
+      ? tr("Semanal", "Weekly")
+      : frequency === "biweekly"
+        ? tr("Cada 14 días", "Every 14 days")
+        : tr("Mensual", "Monthly");
+  const details = plan
+    ? [
+        [
+          tr("Estado", "Status"),
+          complete
+            ? tr("Completado", "Completed")
+            : plan.active
+              ? tr("Activo", "Active")
+              : tr("Pausado", "Paused"),
+        ],
+        [
+          tr("Próximo pago", "Next payment"),
+          complete ? tr("Completado", "Completed") : dueDate(plan),
+        ],
+        [
+          tr("Pagados", "Paid"),
+          `${plan.paidCount}${plan.kind === "installments" ? `/${plan.totalInstallments}` : ""}`,
+        ],
+        [
+          tr("Cuenta", "Account"),
+          accounts.find((a) => a.id === plan.accountId)?.nombre || "—",
+        ],
+        [
+          tr("Categoría", "Category"),
+          categories.find((c) => c.id === plan.categoryId)?.nombre ||
+            tr("Sin categoría", "No category"),
+        ],
+        [tr("Frecuencia", "Frequency"), frequencyLabel(plan.frequency)],
+      ]
+    : [];
+  return (
+    <FinanceForm
+      onSave={() => onSave(v)}
+      disabled={actionBusy}
+      label={
+        plan
+          ? tr("Guardar cambios", "Save changes")
+          : tr("Guardar plan", "Save plan")
+      }
+      afterActions={actions}
+    >
+      {plan && (
+        <>
+          <div
+            className="finance-account-preview"
+            style={{ background: "var(--accent)", boxShadow: "none" }}
+          >
+            <div className="finance-preview-top">
+              <span>
+                <Repeat2 size={22} />
+              </span>
+              <small>
+                {plan.kind === "installments"
+                  ? tr("Cuotas", "Installments")
+                  : tr("Recurrente", "Recurring")}
+              </small>
+            </div>
+            <div>
+              <p>{plan.name}</p>
+              <strong>
+                {financeMoney(
+                  plan.amount,
+                  currencies.find((c) => c.id === plan.currencyId)?.simbolo ||
+                    "",
+                  true,
+                )}
+              </strong>
+            </div>
+          </div>
+          <dl className="finance-plan-details">
+            {details.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <h3 style={{ fontSize: 16 }}>{tr("Editar datos", "Edit details")}</h3>
+        </>
+      )}
+      {chips(tr("Tipo", "Type"), "kind", [
+        { id: "recurring", label: tr("Recurrente", "Recurring") },
+        { id: "installments", label: tr("Cuotas", "Installments") },
+      ])}
+      <Field label={tr("Nombre del plan", "Plan name")}>
+        <input
+          required
+          maxLength={120}
+          value={v.name}
+          onChange={(e) => change("name", e.target.value)}
+          placeholder={tr(
+            "Ej. Internet, préstamo, alquiler…",
+            "E.g. Internet, loan, rent…",
+          )}
+        />
+      </Field>
+      <Field label={tr("Monto de cada pago", "Amount per payment")}>
+        <input
+          type="number"
+          inputMode="decimal"
+          required
+          min="0.01"
+          step="0.01"
+          value={v.amount}
+          onChange={(e) => change("amount", e.target.value)}
+          placeholder="0.00"
+        />
+      </Field>
+      <Field label={tr("Primer vencimiento", "First due date")}>
+        <DatePicker
+          label={tr("Primer vencimiento", "First due date")}
+          value={v.startDate}
+          onChange={(value) => change("startDate", value)}
+          required
+        />
+      </Field>
+      {v.kind === "recurring" ? (
+        chips(
+          tr("Frecuencia", "Frequency"),
+          "frequency",
+          ["weekly", "biweekly", "monthly"].map((id) => ({
+            id,
+            label: frequencyLabel(id),
+          })),
+        )
+      ) : (
+        <Field label={tr("Número de cuotas", "Number of installments")}>
+          <input
+            type="number"
+            required
+            min="1"
+            step="1"
+            value={v.totalInstallments}
+            onChange={(e) => change("totalInstallments", e.target.value)}
+          />
+        </Field>
+      )}
+      {chips(
+        tr("Cuenta", "Account"),
+        "accountId",
+        accounts
+          .filter((a) => !a.archivada)
+          .map((a) => ({ id: a.id, label: `${a.nombre} · ${a.color || ""}` })),
+      )}
+      {chips(tr("Categoría", "Category"), "categoryId", [
+        { id: "", label: tr("Sin categoría", "No category") },
+        ...categories
+          .filter((c) => c.cuenta_id === v.accountId)
+          .map((c) => ({ id: c.id, label: c.nombre })),
+      ])}
+      <p className="finance-muted">
+        {tr("Moneda", "Currency")}:{" "}
+        {currency?.nombre || tr("Moneda no disponible", "Currency unavailable")}
+      </p>
+    </FinanceForm>
   );
 }

@@ -14,7 +14,7 @@ test("all sections render with the original branding and fit the viewport", asyn
   for (const [path, title] of [
     ["/", "Buenas, Bryan"],
     ["/movimientos", "Movimientos"],
-    ["/cuentas", "Tus cuentas"],
+    ["/cuentas", "Cuentas"],
     ["/categorias", "Categorías"],
     ["/presupuestos", "Presupuestos"],
     ["/recurrentes", "Recurrentes y cuotas"],
@@ -103,7 +103,10 @@ test("creates and edits an expense using its category account, then deletes it",
     ),
   ).toBe(true);
   await row.getByRole("button", { name: "Eliminar", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Eliminar", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Eliminar", exact: true })
+    .click();
   await expect(page.getByText("Compra de prueba", { exact: true })).toHaveCount(
     0,
   );
@@ -115,11 +118,15 @@ test("creates accounts, linked categories and budgets with the existing API fiel
 }) => {
   const { calls, errors } = await setup(page);
   await ready(page, "/cuentas");
-  await page.getByRole("button", { name: "Agregar", exact: true }).click();
-  let dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Nombre de la cuenta").fill("Ahorro web");
-  await dialog.getByLabel("Saldo", { exact: true }).fill("80000");
-  await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Agregar cuenta", exact: true })
+    .click();
+  let dialog = page.getByRole("dialog", { name: "Nueva cuenta", exact: true });
+  await dialog.getByLabel("Nombre", { exact: true }).fill("Ahorro web");
+  await dialog.getByLabel("Saldo inicial", { exact: true }).fill("80000");
+  await dialog
+    .getByRole("button", { name: "Agregar cuenta", exact: true })
+    .click();
   await expect(page.getByRole("heading", { name: "Ahorro web" })).toBeVisible();
   expect(
     calls.find((c) => c.path === "cuentas" && c.method === "POST")?.body,
@@ -130,12 +137,20 @@ test("creates accounts, linked categories and budgets with the existing API fiel
     icono: "bank",
   });
   await ready(page, "/categorias");
-  await page.getByRole("button", { name: "Agregar", exact: true }).click();
-  dialog = page.getByRole("dialog");
+  await page
+    .getByRole("button", { name: "Agregar categoría", exact: true })
+    .click();
+  dialog = page.getByRole("dialog", { name: "Nueva categoría", exact: true });
   await dialog.getByLabel("Nombre", { exact: true }).fill("Transporte web");
-  await chooseSelectOption(dialog.getByLabel("Cuenta vinculada"), "1");
-  await chooseSelectOption(dialog.getByLabel("Icono", { exact: true }), "car");
-  await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+  await dialog.getByRole("button", { name: "Cuenta", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Seleccionar cuenta", exact: true })
+    .getByRole("button", { name: /Banco principal/ })
+    .click();
+  await dialog.getByRole("button", { name: "Transporte", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Agregar categoría", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Transporte web" }),
   ).toBeVisible();
@@ -143,22 +158,25 @@ test("creates accounts, linked categories and budgets with the existing API fiel
     calls.find((c) => c.path === "categorias" && c.method === "POST")?.body,
   ).toMatchObject({ nombre: "Transporte web", icono: "car", cuenta_id: "1" });
   await ready(page, "/presupuestos");
-  await page.getByRole("button", { name: "Agregar", exact: true }).click();
-  dialog = page.getByRole("dialog");
-  await chooseSelectOption(
-    dialog.getByLabel("Categoría", { exact: true }),
-    "cat1",
-  );
-  await chooseSelectOption(
-    dialog.getByLabel("Moneda", { exact: true }),
-    "crc1",
-  );
-  await dialog.getByLabel("Límite mensual").fill("25000");
-  await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Crear presupuesto", exact: true })
+    .click();
+  dialog = page.getByRole("dialog", { name: "Nuevo presupuesto", exact: true });
+  await expect(
+    dialog.getByRole("button", { name: "Moneda", exact: true }),
+  ).toBeDisabled();
+  await dialog.getByLabel("Monto del presupuesto").fill("25000");
+  await dialog
+    .getByRole("button", { name: "Crear presupuesto", exact: true })
+    .click();
   await expect(dialog).toHaveCount(0);
   expect(
     calls.find((c) => c.path === "presupuestos" && c.method === "POST")?.body,
-  ).toMatchObject({ categoria_id: "cat1", moneda_id: "crc1", monto: "25000" });
+  ).toMatchObject({
+    categoria_id: "new-categorias",
+    moneda_id: "crc1",
+    monto: "25000",
+  });
   expect(errors).toEqual([]);
 });
 
@@ -209,11 +227,11 @@ test("isolates profile queries and persists language and theme per profile", asy
   const { calls, errors } = await setup(page);
   await ready(page, "/cuentas");
   await expect(
-    page.getByRole("heading", { name: "Banco principal" }),
+    page.getByRole("heading", { name: "Banco principal" }).first(),
   ).toBeVisible();
   await chooseSelectOption(page.getByLabel("Perfil activo"), profileB);
   await expect(
-    page.getByRole("heading", { name: "Cuenta negocio" }),
+    page.getByRole("heading", { name: "Cuenta negocio" }).first(),
   ).toBeVisible();
   expect(
     calls.some(
@@ -238,10 +256,14 @@ test("isolates profile queries and persists language and theme per profile", asy
 test("records recurring payments and pauses plans", async ({ page }) => {
   const { calls } = await setup(page);
   await ready(page, "/recurrentes");
+  await page.getByRole("button", { name: /Internet/ }).click();
   await page
     .getByRole("button", { name: "Registrar pago", exact: true })
     .click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Registrar pago", exact: true }).click();
+  await page
+    .locator(".finance-confirmation")
+    .getByRole("button", { name: "Registrar pago", exact: true })
+    .click();
   await expect
     .poll(
       () =>
@@ -251,7 +273,7 @@ test("records recurring payments and pauses plans", async ({ page }) => {
   await page.getByRole("button", { name: "Pausar plan" }).click();
   await expect(
     page.getByRole("button", { name: "Registrar pago", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(
     calls.find(
       (c) => c.path === "planes-recurrentes/plan1" && c.method === "PATCH",
@@ -276,11 +298,12 @@ test("generates AI reports explicitly and only completes actions after creating 
     ),
   ).toBe(false);
   const dialog = page.getByRole("dialog");
-  await chooseSelectOption(
-    dialog.getByLabel("Moneda", { exact: true }),
-    "crc1",
-  );
-  await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Moneda", exact: true }),
+  ).toBeDisabled();
+  await dialog
+    .getByRole("button", { name: "Crear presupuesto", exact: true })
+    .click();
   await expect(page.getByText("Aplicada", { exact: true })).toBeVisible();
   const createIndex = calls.findIndex(
     (c) => c.path === "presupuestos" && c.method === "POST",
@@ -338,7 +361,10 @@ test("marks notifications read and removes them", async ({ page }) => {
       ?.body,
   ).toEqual({ leida: true });
   await page.getByRole("button", { name: "Eliminar notificación" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Eliminar", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Eliminar", exact: true })
+    .click();
   await expect(page.getByText("Todo al día", { exact: true })).toBeVisible();
 });
 
