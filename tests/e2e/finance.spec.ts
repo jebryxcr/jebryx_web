@@ -241,6 +241,92 @@ test("recurring plans use the selected account currency and only its categories"
   expect(errors).toEqual([]);
 });
 
+test("installment plans start from previously paid installments without creating past expenses", async ({ page }) => {
+  const { calls, errors } = await setup(page);
+  await ready(page, "/recurrentes");
+  await page.getByRole("button", { name: "Nuevo plan", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Nuevo plan", exact: true });
+  await form.getByRole("button", { name: "Cuotas", exact: true }).click();
+  await form.getByLabel("Nombre del plan").fill("Computadora existente");
+  await form.getByLabel("Monto de cada pago").fill("25000");
+  await form.getByLabel("Próximo vencimiento", { exact: true }).fill("31/01/2026");
+  await form.getByLabel("Número de cuotas").fill("12");
+  const paid = form.getByLabel("Cuotas ya pagadas");
+  await expect(paid).toHaveValue("0");
+  for (const invalid of ["13", "-1", "1.5"]) {
+    await paid.fill(invalid);
+    await form.getByRole("button", { name: "Guardar plan", exact: true }).click();
+    expect(calls.filter((c) => c.path === "planes-recurrentes" && c.method === "POST")).toHaveLength(0);
+  }
+  await paid.fill("3");
+  await form.getByRole("button", { name: "Guardar plan", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const created = calls.find((c) => c.path === "planes-recurrentes" && c.method === "POST");
+  expect(created?.body).toMatchObject({ paidCount: 3, totalInstallments: 12, nextDueDate: "2026-01-31", amount: "25000" });
+  expect(calls.filter((c) => c.path === "movimientos" && c.method === "POST")).toHaveLength(0);
+  const row = page.locator(".finance-plan-row").filter({ hasText: "Computadora existente" });
+  await expect(row).toContainText("3/12");
+  await expect(row).toContainText("2026-01-31");
+  await row.click();
+  const edit = page.getByRole("dialog", { name: "Detalle del plan", exact: true });
+  await expect(edit.getByLabel("Cuotas ya pagadas")).toHaveCount(0);
+  await edit.getByRole("button", { name: "Guardar cambios", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  const updated = calls.find((c) => c.path === "planes-recurrentes/new-planes-recurrentes" && c.method === "PATCH");
+  expect(updated?.body).not.toHaveProperty("paidCount");
+  await expect(row).toContainText("3/12");
+  expect(errors).toEqual([]);
+});
+
+test("installment calendar shows paid and pending dates and refreshes payment progress", async ({ page }, testInfo) => {
+  const { calls, errors } = await setup(page);
+  await ready(page, "/recurrentes");
+  await page.getByRole("button", { name: "Nuevo plan", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Nuevo plan", exact: true });
+  await form.getByRole("button", { name: "Cuotas", exact: true }).click();
+  await form.getByLabel("Nombre del plan").fill("Calendario computadora");
+  await form.getByLabel("Monto de cada pago").fill("25000");
+  await form.getByLabel("Próximo vencimiento", { exact: true }).fill("31/01/2027");
+  await form.getByLabel("Número de cuotas").fill("6");
+  await form.getByLabel("Cuotas ya pagadas").fill("3");
+  await form.getByRole("button", { name: "Guardar plan", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const calendar = page.getByRole("region", { name: "Calendario de cuotas", exact: true });
+  await expect(calendar.getByRole("progressbar")).toHaveAttribute("value", "3");
+  await expect(calendar.locator(".installment-summary")).toContainText("31 mar 2027");
+  const entries = calendar.locator(".installment-entry");
+  await expect(entries).toHaveCount(6);
+  await expect(calendar.getByText("Pagada antes de registrar el plan", { exact: true })).toHaveCount(3);
+  const filters = calendar.getByRole("group", { name: "Filtrar cuotas" });
+  await filters.getByRole("button", { name: "Pendientes", exact: true }).click();
+  await expect(entries).toHaveCount(3);
+  await filters.getByRole("button", { name: "Pagadas", exact: true }).click();
+  await expect(entries).toHaveCount(3);
+  await filters.getByRole("button", { name: "Todas", exact: true }).click();
+  await calendar.locator(".rdp-day:not(.rdp-outside) .rdp-day_button").filter({ hasText: /^31$/ }).click();
+  await expect(entries).toHaveCount(1);
+  await expect(entries.first()).toContainText("Cuota 4/6");
+  await calendar.getByRole("button", { name: "Ver todas las fechas" }).click();
+  await expect(entries).toHaveCount(6);
+  await page.screenshot({ path: testInfo.outputPath("installment-calendar-light.png"), fullPage: true });
+  await calendar.getByRole("button", { name: "Abrir plan" }).click();
+  const details = page.getByRole("dialog", { name: "Detalle del plan", exact: true });
+  await details.getByRole("button", { name: "Registrar pago", exact: true }).click();
+  await details.getByRole("button", { name: "Registrar pago", exact: true }).click();
+  await expect(details.locator(".finance-plan-details")).toContainText("2027-02-28");
+  await details.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(calendar.getByRole("progressbar")).toHaveAttribute("value", "4");
+  await expect(calendar.getByText("Pagada antes de registrar el plan", { exact: true })).toHaveCount(3);
+  await expect(entries.filter({ hasText: "Cuota 4/6" })).toContainText("Pago registrado");
+  await filters.getByRole("button", { name: "Pendientes", exact: true }).click();
+  await expect(entries).toHaveCount(2);
+  await page.getByRole("button", { name: "Cambiar tema", exact: true }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("installment-calendar-dark.png"), fullPage: true });
+  expect(calls.filter((call) => call.path.endsWith("/pagos") && call.method === "POST")).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
 test("finance views and sheets fit both themes without horizontal scrolling", async ({
   page,
 }, testInfo) => {

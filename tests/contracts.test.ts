@@ -4,7 +4,7 @@ import {
   ApiError,
   normalizeIdentifiers,
 } from "../src/lib/api/client";
-import { dueDate } from "../src/lib/recurring";
+import { dueDate, installmentSchedule, type RecurringPlan } from "../src/lib/recurring";
 import { parseSSEBlock, streamMessage } from "../src/lib/api/coach-stream";
 import { csvCell } from "../src/lib/export";
 
@@ -141,6 +141,27 @@ describe("JEBRYX_API contract", () => {
   });
 });
 describe("native recurring payment dates", () => {
+  it("projects each installment from the upcoming payment without recounting historical payments", () => {
+    const plan: RecurringPlan = {
+      id: "plan", name: "Laptop", kind: "installments", frequency: "monthly",
+      startDate: "2027-01-31", nextDueDate: "2027-02-28", schedulePaidCount: 3,
+      paidCount: 4, totalInstallments: 6, amount: "25", currencyId: "usd",
+      accountId: "1", categoryId: null, active: true, createdAt: "2026-12-27",
+    };
+    const entries = installmentSchedule(plan, [{ id: "payment", sequence: 4, dueDate: "2027-01-31", movementId: "m1", paidAt: "2027-01-30T12:00:00Z" }]);
+    expect(entries.map((entry) => entry.date)).toEqual(["2026-10-31", "2026-11-30", "2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31"]);
+    expect(entries.filter((entry) => entry.paid)).toHaveLength(4);
+    expect(entries.filter((entry) => entry.historical)).toHaveLength(3);
+    expect(entries[3].paidAt).toBe("2027-01-30T12:00:00Z");
+    const storedHistory = installmentSchedule(plan, [{ id: "historical-1", sequence: 1, dueDate: "2026-10-15", movementId: null, historical: true, paidAt: null }]);
+    expect(storedHistory[0]).toMatchObject({ historical: true, paid: true, date: "2026-10-15", paidAt: null });
+    expect(installmentSchedule(plan, [{ id: "payment", sequence: 4, dueDate: "2027-01-15", movementId: "m1" }])[3].date).toBe("2027-01-15");
+    expect(installmentSchedule({ ...plan, kind: "recurring", totalInstallments: null })).toEqual([]);
+    expect(installmentSchedule({ ...plan, schedulePaidCount: 0, startDate: "2028-01-31", paidCount: 0 })[1].date).toBe("2028-02-29");
+  });
+  it("uses the next due date supplied by the backend independently of historical payments", () => {
+    expect(dueDate({ startDate: "2026-01-31", nextDueDate: "2026-02-28", frequency: "monthly", paidCount: 4 })).toBe("2026-02-28");
+  });
   it("clamps month end and resumes the original day the next month", () => {
     expect(
       dueDate({ startDate: "2026-01-31", frequency: "monthly", paidCount: 1 }),

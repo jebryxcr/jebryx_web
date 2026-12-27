@@ -1493,6 +1493,65 @@ td:first-child {
 .markdown th {
   padding: 8px;
 }
+.notification-menu {
+  display: flex;
+}
+.notification-dropdown {
+  position: fixed;
+  z-index: 120;
+  width: min(420px, calc(100vw - 24px));
+  padding: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 16px 48px #00000026;
+}
+.notification-dropdown-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.notification-dropdown-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.notification-dropdown-toolbar {
+  margin-bottom: 12px;
+}
+.notification-dropdown-toolbar .button {
+  min-height: 34px;
+  padding: 8px 12px;
+  font-size: 11px;
+}
+.notification-dropdown .filters {
+  margin-bottom: 14px;
+}
+.notification-dropdown .notification-list {
+  gap: 10px;
+}
+.notification-dropdown .notification {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px;
+}
+.notification-dropdown .notification-content {
+  overflow-wrap: anywhere;
+}
+.notification-dropdown .notification-content h3 {
+  font-size: 13px;
+}
+.notification-dropdown .notification > .row-actions {
+  margin-left: auto;
+}
+.notification-dropdown .category-icon {
+  width: 30px;
+  height: 30px;
+}
 .notification-list {
   display: flex;
   flex-direction: column;

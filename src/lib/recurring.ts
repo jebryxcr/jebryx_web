@@ -6,6 +6,8 @@ export type RecurringPlan = {
   kind: PlanKind;
   frequency: Frequency;
   startDate: string;
+  nextDueDate?: string;
+  schedulePaidCount?: number;
   amount: string;
   currencyId: string;
   accountId: string;
@@ -16,9 +18,40 @@ export type RecurringPlan = {
   createdAt: string;
 };
 
+export type InstallmentPayment = {
+  id: string;
+  sequence: number;
+  dueDate: string;
+  movementId: string | null;
+  historical?: boolean;
+  paidAt?: string | null;
+};
+
+export function installmentSchedule(plan: RecurringPlan, payments: InstallmentPayment[] = []) {
+  if (plan.kind !== "installments") return [];
+  const records = new Map(payments.map((payment) => [payment.sequence, payment]));
+  return Array.from({ length: Math.min(120, Math.max(0, plan.totalInstallments || 0)) }, (_, index) => {
+    const sequence = index + 1;
+    const payment = records.get(sequence);
+    const paid = sequence <= plan.paidCount;
+    return {
+      sequence,
+      date: payment?.dueDate ?? dueDate({
+        startDate: plan.startDate,
+        frequency: plan.frequency,
+        paidCount: index - (plan.schedulePaidCount || 0),
+      }),
+      paid,
+      historical: paid && (!payment || !!payment.historical),
+      paidAt: payment?.paidAt,
+    };
+  });
+}
+
 export function dueDate(
-  plan: Pick<RecurringPlan, "startDate" | "frequency" | "paidCount">,
+  plan: Pick<RecurringPlan, "startDate" | "frequency" | "paidCount" | "nextDueDate">,
 ): string {
+  if (plan.nextDueDate) return plan.nextDueDate;
   const [year, month, day] = plan.startDate.split("-").map(Number);
   if (plan.frequency === "monthly") {
     const first = new Date(Date.UTC(year, month - 1 + plan.paidCount, 1));

@@ -23,7 +23,7 @@ import {
   PageTitle,
 } from "@/components/ui";
 
-export default function Notifications() {
+export default function Notifications({ compact = false }: { compact?: boolean }) {
   const tr = useText();
   const confirm = useConfirm();
   const { token, profileId } = useCredentials();
@@ -47,34 +47,39 @@ export default function Notifications() {
       setBusy(false);
     }
   };
+  const markAll = (
+    <Button
+      className="secondary"
+      busy={busy}
+      disabled={!unread.length}
+      onClick={() =>
+        void run(() =>
+          Promise.all(
+            unread.map((n) =>
+              updateNotificacion(token, profileId, n.id, { leida: true }),
+            ),
+          ),
+        )
+      }
+    >
+      <CheckCheck size={18} />
+      {tr("Marcar todo como leído", "Mark all as read")}
+    </Button>
+  );
   return (
     <>
-      <PageTitle
-        title={tr("Notificaciones", "Notifications")}
-        subtitle={tr(
-          "Mantente al día con tu espacio financiero.",
-          "Keep up with your financial space.",
-        )}
-        action={
-          <Button
-            className="secondary"
-            busy={busy}
-            disabled={!unread.length}
-            onClick={() =>
-              void run(() =>
-                Promise.all(
-                  unread.map((n) =>
-                    updateNotificacion(token, profileId, n.id, { leida: true }),
-                  ),
-                ),
-              )
-            }
-          >
-            <CheckCheck size={18} />
-            {tr("Marcar todo como leído", "Mark all as read")}
-          </Button>
-        }
-      />
+      {compact ? (
+        <div className="notification-dropdown-toolbar">{markAll}</div>
+      ) : (
+        <PageTitle
+          title={tr("Notificaciones", "Notifications")}
+          subtitle={tr(
+            "Mantente al día con tu espacio financiero.",
+            "Keep up with your financial space.",
+          )}
+          action={markAll}
+        />
+      )}
       <div className="filters">
         <div className="segmented">
           <button

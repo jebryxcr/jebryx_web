@@ -1,4 +1,5 @@
 import { type Page, type Locator, expect } from "@playwright/test";
+import { dueDate, installmentSchedule, type RecurringPlan, type InstallmentPayment } from "../../src/lib/recurring";
 export const profileA = "11111111-1111-4111-8111-111111111111";
 export const profileB = "22222222-2222-4222-8222-222222222222";
 const token = `e30.${Buffer.from(JSON.stringify({ exp: 4102444800 })).toString("base64url")}.signature`;
@@ -127,7 +128,7 @@ export async function setup(page: Page, authenticated = true) {
       moneda: currencies[0],
     },
   ];
-  const plans = [
+  const plans: RecurringPlan[] = [
     {
       id: "plan1",
       name: "Internet",
@@ -144,6 +145,7 @@ export async function setup(page: Page, authenticated = true) {
       createdAt: "2026-10-01",
     },
   ];
+  const payments: Record<string, InstallmentPayment[]> = {};
   const notifications = [
     {
       id: "n1",
@@ -376,8 +378,16 @@ export async function setup(page: Page, authenticated = true) {
       return fulfill({ conversation: { ...conversations[0], messages } });
     }
     if (path.startsWith("planes-recurrentes/") && path.endsWith("/pagos")) {
-      plans[0].paidCount += 1;
-      return fulfill({ plan: plans[0], movementId: "payment1" });
+      const plan = plans.find((item) => item.id === path.split("/")[1]);
+      if (method === "GET") return fulfill({ payments: payments[path.split("/")[1]] || [] });
+      if (!plan) return fulfill({ message: "Plan no encontrado" }, 404);
+      const date = dueDate(plan);
+      plan.paidCount += 1;
+      const payment: InstallmentPayment = { id: `payment-${plan.paidCount}`, sequence: plan.paidCount, dueDate: date, movementId: `movement-${plan.paidCount}`, paidAt: "2026-10-18T12:00:00Z" };
+      (payments[plan.id] ??= []).push(payment);
+      plan.nextDueDate = dueDate({ ...plan, nextDueDate: undefined, paidCount: plan.paidCount - (plan.schedulePaidCount || 0) });
+      if (plan.totalInstallments && plan.paidCount >= plan.totalInstallments) plan.active = false;
+      return fulfill({ plan, movementId: payment.movementId });
     }
     const resources = {
       cuentas: { rows: accounts, one: "cuenta" },
@@ -425,10 +435,24 @@ export async function setup(page: Page, authenticated = true) {
             ? { categoria: categories[0], moneda: currencies[0], gastado: 0 }
             : {}),
           ...(resourceName === "planes-recurrentes"
-            ? { paidCount: 0, active: true, createdAt: "2026-10-18" }
+            ? {
+                paidCount: body.paidCount ?? 0,
+                startDate: body.nextDueDate || body.startDate,
+                nextDueDate: body.nextDueDate,
+                schedulePaidCount: body.nextDueDate ? body.paidCount ?? 0 : 0,
+                active: body.kind !== "installments" || Number(body.paidCount ?? 0) < Number(body.totalInstallments),
+                createdAt: "2026-10-18",
+              }
             : {}),
         };
         rows.push(row);
+        if (resourceName === "planes-recurrentes" && body.kind === "installments") {
+          const plan = plans.find((item) => item.id === row.id)!;
+          payments[plan.id] = installmentSchedule(plan).filter((entry) => entry.paid).map((entry) => ({
+            id: `historical-${plan.id}-${entry.sequence}`, sequence: entry.sequence,
+            dueDate: entry.date, movementId: null, historical: true, paidAt: null,
+          }));
+        }
         return fulfill({ [resource.one]: row }, 201);
       }
       const index = rows.findIndex((r) => String(r.id) === id);

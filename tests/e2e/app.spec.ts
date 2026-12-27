@@ -349,6 +349,45 @@ test("streams real coach protocol and sends the selected backend model", async (
   expect(errors).toEqual([]);
 });
 
+test("notification dropdown keeps the current page and supports dismissal and deletion", async ({ page }) => {
+  const { calls, errors } = await setup(page);
+  await ready(page, "/movimientos");
+  const bell = page.getByRole("button", { name: "Notificaciones", exact: true });
+  const popup = page.getByRole("dialog", { name: "Notificaciones", exact: true });
+  await bell.click();
+  await expect(popup).toBeVisible();
+  await expect(bell).toHaveAttribute("aria-expanded", "true");
+  await expect(page).toHaveURL("/movimientos");
+  await expect(popup.getByText("Presupuesto actualizado", { exact: true })).toBeVisible();
+  const bounds = await popup.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect(bell).toBeFocused();
+  await bell.click();
+  await bell.click();
+  await expect(popup).toHaveCount(0);
+  await bell.click();
+  await page.getByRole("heading", { name: "Movimientos", exact: true }).click();
+  await expect(popup).toHaveCount(0);
+  await bell.click();
+  await popup.getByRole("button", { name: "Marcar todo como leído" }).click();
+  await expect(popup.getByRole("button", { name: "Marcar todo como leído" })).toBeDisabled();
+  await popup.getByRole("button", { name: "Eliminar notificación" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(popup).toBeVisible();
+  await popup.getByRole("button", { name: "Eliminar notificación" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Eliminar", exact: true }).click();
+  await expect(popup.getByText("Todo al día", { exact: true })).toBeVisible();
+  expect(calls.some((c) => c.path === "notificaciones/n1" && c.method === "DELETE")).toBe(true);
+  await expect(page).toHaveURL("/movimientos");
+  await popup.getByRole("button", { name: "Cerrar notificaciones" }).click();
+  await expect(bell).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test("marks notifications read and removes them", async ({ page }) => {
   const { calls } = await setup(page);
   await ready(page, "/notificaciones");

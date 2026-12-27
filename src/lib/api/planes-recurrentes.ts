@@ -1,20 +1,22 @@
 import { apiRequest } from "@/lib/api/client";
-import type { RecurringPlan } from "@/lib/recurring";
+import type { RecurringPlan, InstallmentPayment } from "@/lib/recurring";
 
 export type PlanRecurrenteInput = Pick<
   RecurringPlan,
   | "name"
   | "kind"
   | "frequency"
-  | "startDate"
   | "amount"
   | "currencyId"
   | "accountId"
   | "categoryId"
   | "totalInstallments"
->;
+> & { nextDueDate: string };
 
 const base = "/api/v1/planes-recurrentes";
+
+export const listarPagosRecurrentes = (token: string, profileId: string, id: string) =>
+  apiRequest<{ payments: InstallmentPayment[] }>(`${base}/${id}/pagos`, { token, profileId });
 
 export const listarPlanesRecurrentes = (token: string, profileId: string) =>
   apiRequest<{ plans: RecurringPlan[] }>(base, { token, profileId });
@@ -22,7 +24,7 @@ export const listarPlanesRecurrentes = (token: string, profileId: string) =>
 export const crearPlanRecurrente = (
   token: string,
   profileId: string,
-  body: PlanRecurrenteInput,
+  body: PlanRecurrenteInput & { paidCount?: number },
 ) =>
   apiRequest<{ plan: RecurringPlan }>(base, {
     method: "POST",

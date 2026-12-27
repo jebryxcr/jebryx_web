@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Check, Pause, Play, Repeat2, Trash2 } from "lucide-react";
 import * as api from "@/lib/api/planes-recurrentes";
-import { dueDate, type RecurringPlan } from "@/lib/recurring";
+import { dueDate, installmentSchedule, type RecurringPlan } from "@/lib/recurring";
+import InstallmentCalendar from "@/components/finance/InstallmentCalendar";
 import { currencyCode } from "@/lib/currency";
 import type { Cuenta } from "@/lib/api/cuentas";
 import type { Categoria } from "@/lib/api/categorias";
@@ -112,6 +113,20 @@ export default function Recurring() {
           "Enter a whole number of installments greater than zero.",
         ),
       );
+    const paidCount = Number(v.paidCount);
+    if (
+      !selected &&
+      v.kind === "installments" &&
+      (!Number.isInteger(paidCount) ||
+        paidCount < 0 ||
+        paidCount > Number(v.totalInstallments))
+    )
+      throw new Error(
+        tr(
+          "Las cuotas ya pagadas deben ser un entero entre cero y el total de cuotas.",
+          "Previously paid installments must be a whole number between zero and the total installments.",
+        ),
+      );
     const body: api.PlanRecurrenteInput = {
       name: v.name.trim(),
       kind: v.kind === "installments" ? "installments" : "recurring",
@@ -119,7 +134,7 @@ export default function Recurring() {
         v.kind === "installments"
           ? "monthly"
           : (v.frequency as RecurringPlan["frequency"]),
-      startDate: v.startDate,
+      nextDueDate: v.nextDueDate,
       amount: v.amount,
       currencyId: currency.id,
       accountId: account.id,
@@ -129,7 +144,11 @@ export default function Recurring() {
     };
     if (selected)
       await api.actualizarPlanRecurrente(token, profileId, selected.id, body);
-    else await api.crearPlanRecurrente(token, profileId, body);
+    else
+      await api.crearPlanRecurrente(token, profileId, {
+        ...body,
+        ...(v.kind === "installments" ? { paidCount } : {}),
+      });
     await refresh();
     close();
     toast(tr("Plan guardado", "Plan saved"));
@@ -301,6 +320,7 @@ export default function Recurring() {
         </div>
       ) : (
         <>
+          <InstallmentCalendar plans={plans.data.plans} openPlan={open} />
           <h2 className="finance-section-label">
             {tr("Tus planes", "Your plans")}
           </h2>
@@ -355,6 +375,9 @@ export default function Recurring() {
                       ? tr("Activo", "Active")
                       : tr("Pausado", "Paused")}
                   </small>
+                  {plan.kind === "installments" && (
+                    <progress className="installment-progress" value={plan.paidCount} max={plan.totalInstallments || 1} aria-label={`${tr("Progreso", "Progress")}: ${plan.name}`} />
+                  )}
                 </button>
               );
             })}
@@ -431,9 +454,10 @@ function PlanForm({
     name: plan?.name || "",
     kind: plan?.kind || "recurring",
     amount: plan?.amount || "",
-    startDate: plan?.startDate || today,
+    nextDueDate: plan ? dueDate(plan) : today,
     frequency: plan?.frequency || "monthly",
     totalInstallments: String(plan?.totalInstallments || 3),
+    paidCount: String(plan?.paidCount || 0),
     accountId: plan?.accountId || accounts.find((a) => !a.archivada)?.id || "",
     categoryId: plan?.categoryId || "",
   }));
@@ -552,6 +576,12 @@ function PlanForm({
                 <dd>{value}</dd>
               </div>
             ))}
+            {plan.kind === "installments" && (
+              <div>
+                <dt>{tr("Fin estimado", "Estimated finish")}</dt>
+                <dd>{installmentSchedule(plan).at(-1)?.date || "—"}</dd>
+              </div>
+            )}
           </dl>
           <h3 style={{ fontSize: 16 }}>{tr("Editar datos", "Edit details")}</h3>
         </>
@@ -584,14 +614,20 @@ function PlanForm({
           placeholder="0.00"
         />
       </Field>
-      <Field label={tr("Primer vencimiento", "First due date")}>
+      <Field label={tr("Próximo vencimiento", "Next due date")}>
         <DatePicker
-          label={tr("Primer vencimiento", "First due date")}
-          value={v.startDate}
-          onChange={(value) => change("startDate", value)}
+          label={tr("Próximo vencimiento", "Next due date")}
+          value={v.nextDueDate}
+          onChange={(value) => change("nextDueDate", value)}
           required
         />
       </Field>
+      <p className="finance-muted">
+        {tr(
+          "Selecciona la fecha del próximo pago pendiente. Si es mensual, se repetirá ese día de cada mes; si el mes es más corto, vencerá el último día.",
+          "Choose the date of the next unpaid payment. Monthly payments repeat on that day; shorter months use their last day.",
+        )}
+      </p>
       {v.kind === "recurring" ? (
         chips(
           tr("Frecuencia", "Frequency"),
@@ -602,16 +638,40 @@ function PlanForm({
           })),
         )
       ) : (
-        <Field label={tr("Número de cuotas", "Number of installments")}>
-          <input
-            type="number"
-            required
-            min="1"
-            step="1"
-            value={v.totalInstallments}
-            onChange={(e) => change("totalInstallments", e.target.value)}
-          />
-        </Field>
+        <>
+          <Field label={tr("Número de cuotas", "Number of installments")}>
+            <input
+              type="number"
+              required
+              min="1"
+              max="120"
+              step="1"
+              value={v.totalInstallments}
+              onChange={(e) => change("totalInstallments", e.target.value)}
+            />
+          </Field>
+          {!plan && (
+            <>
+              <Field label={tr("Cuotas ya pagadas", "Previously paid installments")}>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  max={v.totalInstallments}
+                  step="1"
+                  value={v.paidCount}
+                  onChange={(e) => change("paidCount", e.target.value)}
+                />
+              </Field>
+              <p className="finance-muted">
+                {tr(
+                  "Las cuotas ya pagadas se guardarán en el historial y calendario con fechas estimadas de los meses anteriores. Tu saldo actual se conserva y no se crean gastos en Movimientos. El próximo vencimiento corresponde a la siguiente cuota pendiente.",
+                  "Previously paid installments are saved in the history and calendar with estimated dates for previous months. Your current balance is preserved and no transaction expenses are created. The next due date is for the next unpaid installment.",
+                )}
+              </p>
+            </>
+          )}
+        </>
       )}
       {chips(
         tr("Cuenta", "Account"),

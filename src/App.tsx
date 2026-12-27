@@ -1,4 +1,5 @@
 import Select2 from "@/components/Select2";
+import NotificationMenu from "@/components/NotificationMenu";
 import { lazy, Suspense, useState } from "react";
 import {
   Link,
@@ -198,13 +199,7 @@ function Shell() {
                 <Moon size={19} />
               )}
             </IconButton>
-            <Link
-              to="/notificaciones"
-              className="icon-button"
-              aria-label={tr("Notificaciones", "Notifications")}
-            >
-              <Bell size={19} />
-            </Link>
+            <NotificationMenu key={`${session.active_profile_id}:${location.key}`} />
             <span className="topbar-divider" />
             <div className="profile-selector">
               <div

@@ -80,12 +80,12 @@ test("recurring date picker stays above its modal and Escape keeps the form open
   const form = page.getByRole("dialog", { name: "Nuevo plan", exact: true });
   await form
     .getByRole("button", {
-      name: "Abrir calendario: Primer vencimiento",
+      name: "Abrir calendario: Próximo vencimiento",
       exact: true,
     })
     .click();
   const calendar = page.getByRole("dialog", {
-    name: "Calendario: Primer vencimiento",
+    name: "Calendario: Próximo vencimiento",
     exact: true,
   });
   await expect(calendar).toBeVisible();
@@ -95,11 +95,11 @@ test("recurring date picker stays above its modal and Escape keeps the form open
     .click();
   await expect(calendar).not.toBeVisible();
   await expect(
-    form.getByLabel("Primer vencimiento", { exact: true }),
+    form.getByLabel("Próximo vencimiento", { exact: true }),
   ).toHaveValue("25/10/2026");
   await form
     .getByRole("button", {
-      name: "Abrir calendario: Primer vencimiento",
+      name: "Abrir calendario: Próximo vencimiento",
       exact: true,
     })
     .click();
@@ -108,16 +108,16 @@ test("recurring date picker stays above its modal and Escape keeps the form open
   await expect(form).toBeVisible();
   await expect(
     form.getByRole("button", {
-      name: "Abrir calendario: Primer vencimiento",
+      name: "Abrir calendario: Próximo vencimiento",
       exact: true,
     }),
   ).toBeFocused();
   await form
-    .getByLabel("Primer vencimiento", { exact: true })
+    .getByLabel("Próximo vencimiento", { exact: true })
     .fill("31/02/2026");
   expect(
     await form
-      .getByLabel("Primer vencimiento", { exact: true })
+      .getByLabel("Próximo vencimiento", { exact: true })
       .evaluate((el: HTMLInputElement) => el.validity.valid),
   ).toBe(false);
   expect(errors).toEqual([]);
