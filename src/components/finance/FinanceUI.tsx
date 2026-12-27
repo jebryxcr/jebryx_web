@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -392,6 +393,13 @@ export function FinanceForm({
   const pending = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const tr = useText();
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error != null) {
+      errorRef.current?.scrollIntoView({ block: "nearest" });
+      errorRef.current?.focus({ preventScroll: true });
+    }
+  }, [error]);
   const run = async (fn: () => Promise<void>, showBusy = true) => {
     if (pending.current || disabled) return;
     pending.current = true;
@@ -414,7 +422,7 @@ export function FinanceForm({
     <form className="finance-form finance-sheet-body" onSubmit={submit}>
       <fieldset disabled={busy || disabled}>
         {children}
-        {error != null && <ErrorBox error={error} />}
+        {error != null && <div ref={errorRef} tabIndex={-1}><ErrorBox error={error} /></div>}
         <div className="finance-form-actions">
           {onDelete && (
             <Button

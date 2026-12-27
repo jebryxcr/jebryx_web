@@ -37,7 +37,7 @@ export const actualizarPlanRecurrente = (
   token: string,
   profileId: string,
   id: string,
-  body: Partial<PlanRecurrenteInput> & { active?: boolean },
+  body: Partial<PlanRecurrenteInput> & { active?: boolean; paidCount?: number },
 ) =>
   apiRequest<{ plan: RecurringPlan }>(`${base}/${id}`, {
     method: "PATCH",

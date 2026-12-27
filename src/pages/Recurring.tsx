@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { Check, Pause, Play, Repeat2, Trash2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Eye, Pause, Play, Repeat2, Trash2 } from "lucide-react";
 import * as api from "@/lib/api/planes-recurrentes";
 import { dueDate, installmentSchedule, type RecurringPlan } from "@/lib/recurring";
 import InstallmentCalendar from "@/components/finance/InstallmentCalendar";
@@ -9,12 +10,13 @@ import type { Categoria } from "@/lib/api/categorias";
 import type { Moneda } from "@/lib/api/monedas";
 import {
   useCatalogs,
+  localDate,
   useCredentials,
   useProfileQuery,
   useRefresh,
   useText,
 } from "@/lib/hooks";
-import { Button, ErrorBox, Field, Loading, useToast } from "@/components/ui";
+import { Button, EditActions, ErrorBox, Field, IconButton, Loading, useToast } from "@/components/ui";
 import DatePicker from "@/components/DatePicker";
 import {
   AddResource,
@@ -29,6 +31,7 @@ export default function Recurring() {
   const tr = useText();
   const { token, profileId } = useCredentials();
   const refresh = useRefresh();
+  const queryClient = useQueryClient();
   const toast = useToast();
   const plans = useProfileQuery(
     ["planes-recurrentes"],
@@ -36,6 +39,7 @@ export default function Recurring() {
   );
   const { accounts, categories, currencies } = useCatalogs();
   const [editor, setEditor] = useState<string | null>(null);
+  const [viewOnly, setViewOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [confirmation, setConfirmation] = useState<"pay" | "delete" | null>(
@@ -46,7 +50,8 @@ export default function Recurring() {
     !!selected &&
     selected.kind === "installments" &&
     selected.paidCount >= (selected.totalInstallments || 0);
-  const open = (id: string) => {
+  const open = (id: string, view = false) => {
+    setViewOnly(view);
     setConfirmation(null);
     setError(null);
     setEditor(id);
@@ -104,8 +109,7 @@ export default function Recurring() {
       v.kind === "installments" &&
       (!Number.isInteger(Number(v.totalInstallments)) ||
         Number(v.totalInstallments) < 1 ||
-        Number(v.totalInstallments) > 120 ||
-        Number(v.totalInstallments) < (selected?.paidCount || 0))
+        Number(v.totalInstallments) > 120)
     )
       throw new Error(
         tr(
@@ -115,7 +119,6 @@ export default function Recurring() {
       );
     const paidCount = Number(v.paidCount);
     if (
-      !selected &&
       v.kind === "installments" &&
       (!Number.isInteger(paidCount) ||
         paidCount < 0 ||
@@ -142,14 +145,30 @@ export default function Recurring() {
       totalInstallments:
         v.kind === "installments" ? Number(v.totalInstallments) : null,
     };
+    let saved: RecurringPlan;
     if (selected)
-      await api.actualizarPlanRecurrente(token, profileId, selected.id, body);
-    else
-      await api.crearPlanRecurrente(token, profileId, {
+      saved = (await api.actualizarPlanRecurrente(token, profileId, selected.id, {
+        ...body,
+        ...(v.kind === "installments" && paidCount !== selected.paidCount ? { paidCount } : {}),
+      })).plan;
+    else {
+      saved = (await api.crearPlanRecurrente(token, profileId, {
         ...body,
         ...(v.kind === "installments" ? { paidCount } : {}),
-      });
+      })).plan;
+    }
+    if (v.kind === "installments" && Number(saved.paidCount) !== paidCount)
+      throw new Error(tr(
+        `No se confirmó el cambio: solicitaste ${paidCount} cuotas pagadas y el servidor devolvió ${saved.paidCount}. Tus datos siguen abiertos para que puedas intentarlo de nuevo.`,
+        `The change was not confirmed: you requested ${paidCount} paid installments and the server returned ${saved.paidCount}. Your details remain open so you can try again.`,
+      ));
     await refresh();
+    queryClient.setQueryData<{ plans: RecurringPlan[] }>([profileId, "planes-recurrentes"], (data) => data ? {
+      ...data,
+      plans: data.plans.some((plan) => plan.id === saved.id)
+        ? data.plans.map((plan) => plan.id === saved.id ? saved : plan)
+        : [saved, ...data.plans],
+    } : data);
     close();
     toast(tr("Plan guardado", "Plan saved"));
   };
@@ -293,7 +312,7 @@ export default function Recurring() {
     </>
   );
   return (
-    <div className="finance-page">
+    <div className="finance-page recurring-page">
       <FinanceHeader
         title={tr("Recurrentes y cuotas", "Recurring & installments")}
         simple
@@ -319,10 +338,10 @@ export default function Recurring() {
           </p>
         </div>
       ) : (
-        <>
-          <InstallmentCalendar plans={plans.data.plans} openPlan={open} />
+          <InstallmentCalendar plans={plans.data.plans}>
+          <section aria-label={tr("Mis planes", "My plans")}>
           <h2 className="finance-section-label">
-            {tr("Tus planes", "Your plans")}
+            {tr("Mis planes", "My plans")}
           </h2>
           <div className="finance-list">
             {plans.data.plans.map((plan) => {
@@ -333,11 +352,11 @@ export default function Recurring() {
                 plan.kind === "installments" &&
                 plan.paidCount >= (plan.totalInstallments || 0);
               return (
+                <div className="finance-plan-card" key={plan.id}>
                 <button
                   type="button"
                   className="finance-row finance-plan-row"
-                  key={plan.id}
-                  onClick={() => open(plan.id)}
+                  onClick={() => open(plan.id, true)}
                 >
                   <span className="finance-plan-main">
                     <span
@@ -376,25 +395,40 @@ export default function Recurring() {
                       : tr("Pausado", "Paused")}
                   </small>
                   {plan.kind === "installments" && (
+                    <span className="finance-plan-card-details">
+                      <span>{tr("Pendientes", "Remaining")} <strong>{Math.max(0, (plan.totalInstallments || 0) - plan.paidCount)}</strong></span>
+                      <span>{tr("Fin estimado", "Estimated finish")} <strong>{localDate(installmentSchedule(plan).at(-1)?.date)}</strong></span>
+                    </span>
+                  )}
+                  {plan.kind === "installments" && (
                     <progress className="installment-progress" value={plan.paidCount} max={plan.totalInstallments || 1} aria-label={`${tr("Progreso", "Progress")}: ${plan.name}`} />
                   )}
                 </button>
+                <div className="row-actions">
+                  <IconButton label={tr("Ver plan", "View plan")} onClick={() => open(plan.id, true)}><Eye size={16} /></IconButton>
+                  <EditActions edit={() => open(plan.id)} />
+                </div>
+                </div>
               );
             })}
           </div>
-        </>
+          <AddResource onClick={() => open("new")}>
+            {tr("Nuevo plan", "New plan")}
+          </AddResource>
+          </section>
+          </InstallmentCalendar>
       )}
-      <AddResource
+      {!plans.data?.plans.length && <AddResource
         onClick={() => open("new")}
         disabled={plans.isPending || !!plans.error}
       >
         {tr("Nuevo plan", "New plan")}
-      </AddResource>
+      </AddResource>}
       {editor && (
         <FinanceSheet
           title={
             selected
-              ? tr("Detalle del plan", "Plan details")
+              ? viewOnly ? tr("Detalle del plan", "Plan details") : tr("Editar plan", "Edit plan")
               : tr("Nuevo plan", "New plan")
           }
           close={close}
@@ -422,6 +456,8 @@ export default function Recurring() {
               onSave={save}
               actions={actions}
               actionBusy={busy}
+              viewOnly={viewOnly}
+              edit={() => setViewOnly(false)}
             />
           )}
         </FinanceSheet>
@@ -438,6 +474,8 @@ function PlanForm({
   onSave,
   actions,
   actionBusy,
+  viewOnly,
+  edit,
 }: {
   plan?: RecurringPlan;
   accounts: Cuenta[];
@@ -446,6 +484,8 @@ function PlanForm({
   onSave: (v: Values) => Promise<void>;
   actions: ReactNode;
   actionBusy: boolean;
+  viewOnly: boolean;
+  edit: () => void;
 }) {
   const tr = useText();
   const now = new Date();
@@ -463,6 +503,9 @@ function PlanForm({
   }));
   const change = (key: string, value: string) =>
     setV((prev) => ({ ...prev, [key]: value }));
+  useEffect(() => {
+    if (plan) setV((prev) => ({ ...prev, paidCount: String(plan.paidCount), nextDueDate: dueDate(plan) }));
+  }, [plan?.paidCount, plan?.nextDueDate]);
   const account = accounts.find((a) => a.id === v.accountId);
   const currency = currencies.find((c) => currencyCode(c) === account?.color);
   const complete =
@@ -530,6 +573,18 @@ function PlanForm({
         [tr("Frecuencia", "Frequency"), frequencyLabel(plan.frequency)],
       ]
     : [];
+  if (viewOnly && plan) return (
+    <div className="finance-sheet-body">
+      <h3>{plan.name}</h3>
+      <p className="finance-balance">{financeMoney(plan.amount, currencies.find((currency) => currency.id === plan.currencyId)?.simbolo || "", true)}</p>
+      <dl className="finance-plan-details">
+        {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        {plan.kind === "installments" && <div><dt>{tr("Fin estimado", "Estimated finish")}</dt><dd>{localDate(installmentSchedule(plan).at(-1)?.date)}</dd></div>}
+      </dl>
+      <Button type="button" className="secondary" disabled={actionBusy} onClick={edit}>{tr("Editar plan", "Edit plan")}</Button>
+      {actions}
+    </div>
+  );
   return (
     <FinanceForm
       onSave={() => onSave(v)}
@@ -542,7 +597,8 @@ function PlanForm({
       afterActions={actions}
     >
       {plan && (
-        <>
+        <details className="finance-plan-summary">
+          <summary>{tr("Ver resumen y progreso del plan", "View plan summary and progress")}</summary>
           <div
             className="finance-account-preview"
             style={{ background: "var(--accent)", boxShadow: "none" }}
@@ -583,8 +639,7 @@ function PlanForm({
               </div>
             )}
           </dl>
-          <h3 style={{ fontSize: 16 }}>{tr("Editar datos", "Edit details")}</h3>
-        </>
+        </details>
       )}
       {chips(tr("Tipo", "Type"), "kind", [
         { id: "recurring", label: tr("Recurrente", "Recurring") },
@@ -650,8 +705,6 @@ function PlanForm({
               onChange={(e) => change("totalInstallments", e.target.value)}
             />
           </Field>
-          {!plan && (
-            <>
               <Field label={tr("Cuotas ya pagadas", "Previously paid installments")}>
                 <input
                   type="number"
@@ -664,13 +717,14 @@ function PlanForm({
                 />
               </Field>
               <p className="finance-muted">
-                {tr(
+                {plan ? tr(
+                  "Puedes corregir las cuotas históricas pagadas. Se ajustará el historial y sus fechas estimadas conservando el saldo actual. Los pagos vinculados a movimientos se mantienen.",
+                  "You can correct historically paid installments. History and estimated dates update while preserving your current balance. Payments linked to transactions are kept.",
+                ) : tr(
                   "Las cuotas ya pagadas se guardarán en el historial y calendario con fechas estimadas de los meses anteriores. Tu saldo actual se conserva y no se crean gastos en Movimientos. El próximo vencimiento corresponde a la siguiente cuota pendiente.",
                   "Previously paid installments are saved in the history and calendar with estimated dates for previous months. Your current balance is preserved and no transaction expenses are created. The next due date is for the next unpaid installment.",
                 )}
               </p>
-            </>
-          )}
         </>
       )}
       {chips(

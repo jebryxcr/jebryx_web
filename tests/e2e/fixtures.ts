@@ -421,7 +421,8 @@ export async function setup(page: Page, authenticated = true) {
         });
       if (method === "POST") {
         const row = {
-          id: `new-${resourceName}`,
+          id: resourceName === "planes-recurrentes" && plans.some((plan) => plan.id === "new-planes-recurrentes")
+            ? `new-${resourceName}-${plans.length}` : `new-${resourceName}`,
           ...body,
           ...(resourceName === "movimientos"
             ? {
@@ -459,6 +460,30 @@ export async function setup(page: Page, authenticated = true) {
       if (method === "DELETE") {
         if (index >= 0) rows.splice(index, 1);
         return fulfill({ deleted: true });
+      }
+      if (resourceName === "planes-recurrentes" && index >= 0) {
+        const previous = plans[index];
+        const paidCount = Number(body.paidCount ?? previous.paidCount);
+        const records = payments[previous.id] || [];
+        if (records.some((record) => record.movementId && record.sequence > paidCount))
+          return route.fulfill({ status: 422, json: { message: "No puedes reducir las cuotas pagadas por debajo de un pago registrado con movimiento." } });
+        const updated = { ...previous, ...body, paidCount } as RecurringPlan;
+        if (body.nextDueDate && (body.nextDueDate !== previous.nextDueDate || (body.frequency && body.frequency !== previous.frequency) || paidCount !== previous.paidCount)) {
+          updated.startDate = String(body.nextDueDate);
+          updated.schedulePaidCount = paidCount;
+        }
+        if (paidCount !== previous.paidCount) {
+          payments[previous.id] = installmentSchedule(updated).filter((entry) => entry.paid).map((entry) =>
+            records.find((record) => record.sequence === entry.sequence && record.movementId) || {
+              id: `historical-${previous.id}-${entry.sequence}`, sequence: entry.sequence,
+              dueDate: entry.date, movementId: null, historical: true, paidAt: null,
+            },
+          );
+        }
+        if (updated.totalInstallments && paidCount >= updated.totalInstallments) updated.active = false;
+        else if (previous.totalInstallments && previous.paidCount >= previous.totalInstallments) updated.active = true;
+        plans[index] = updated;
+        return fulfill({ plan: updated });
       }
       if (index >= 0) rows[index] = { ...rows[index], ...body };
       return fulfill({ [resource.one]: rows[index] });

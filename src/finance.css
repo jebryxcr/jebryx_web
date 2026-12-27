@@ -838,6 +838,56 @@
   border-radius: 16px;
   background: var(--bg);
 }
+.finance-page.recurring-page {
+  max-width: none;
+}
+.finance-plan-card {
+  position: relative;
+  min-width: 0;
+  border: 0.5px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.finance-plan-card .finance-plan-row {
+  padding-right: 16px;
+  border: 0;
+}
+.finance-plan-card > .row-actions {
+  justify-content: flex-end;
+  padding: 0 8px 8px;
+}
+.finance-plan-card-details {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.finance-plan-card-details > span {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.finance-plan-card-details strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.finance-plan-summary {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.finance-plan-summary summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.finance-plan-summary .finance-account-preview {
+  margin-top: 14px;
+}
 .finance-plan-details > div {
   display: flex;
   justify-content: space-between;
