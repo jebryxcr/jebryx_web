@@ -1,6 +1,7 @@
 import Select2 from "@/components/Select2";
 import DatePicker from "@/components/DatePicker";
 import { useEffect, useMemo, useState } from "react";
+import { endOfMonth, format, startOfMonth } from "date-fns";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowDownLeft,
@@ -46,6 +47,14 @@ import { exportMovements } from "@/lib/export";
 import "@/movements.css";
 import { useConfirm } from "@/components/Confirmation";
 
+function currentMonthRange() {
+  const today = new Date();
+  return {
+    from: format(startOfMonth(today), "yyyy-MM-dd"),
+    to: format(endOfMonth(today), "yyyy-MM-dd"),
+  };
+}
+
 export default function Movements({ create = false }: { create?: boolean }) {
   const tr = useText();
   const navigate = useNavigate();
@@ -61,8 +70,9 @@ export default function Movements({ create = false }: { create?: boolean }) {
   const [type, setType] = useState("");
   const [category, setCategory] = useState("");
   const [account, setAccount] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [initialPeriod] = useState(currentMonthRange);
+  const [from, setFrom] = useState(initialPeriod.from);
+  const [to, setTo] = useState(initialPeriod.to);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<unknown>(null);
   const [exporting, setExporting] = useState(false);
@@ -128,8 +138,10 @@ export default function Movements({ create = false }: { create?: boolean }) {
     setCategory("");
     setAccount("");
     setCurrency("");
-    setFrom("");
-    setTo("");
+    const period = currentMonthRange();
+    setFrom(period.from);
+    setTo(period.to);
+    setPage(1);
   };
   const close = () => {
     setEditor(null);
@@ -390,7 +402,7 @@ export default function Movements({ create = false }: { create?: boolean }) {
             </span>
             <button type="button" onClick={clearFilters}>
               <X size={13} />
-              {tr("Limpiar filtros", "Clear filters")}
+              {tr("Restablecer filtros", "Reset filters")}
             </button>
           </div>
         )}
