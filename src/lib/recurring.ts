@@ -64,9 +64,17 @@ export function dueDate(
     first.setUTCDate(Math.min(day, lastDay));
     return first.toISOString().slice(0, 10);
   }
+  if (plan.frequency === "biweekly") {
+    const step = (day <= 15 ? 0 : 1) + plan.paidCount;
+    const months = Math.floor(step / 2);
+    const first = new Date(Date.UTC(year, month - 1 + months, 1));
+    const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    first.setUTCDate(step - 2 * months === 0 ? 15 : Math.min(30, lastDay));
+    return first.toISOString().slice(0, 10);
+  }
   const date = new Date(Date.UTC(year, month - 1, day));
   date.setUTCDate(
-    date.getUTCDate() + plan.paidCount * (plan.frequency === "weekly" ? 7 : 14),
+    date.getUTCDate() + plan.paidCount * 7,
   );
   return date.toISOString().slice(0, 10);
 }

@@ -572,7 +572,7 @@ function PlanForm({
     frequency === "weekly"
       ? tr("Semanal", "Weekly")
       : frequency === "biweekly"
-        ? tr("Cada 14 días", "Every 14 days")
+        ? tr("Quincenal (15 y 30)", "Twice monthly (15th and 30th)")
         : tr("Mensual", "Monthly");
   const details = plan
     ? [
@@ -709,7 +709,10 @@ function PlanForm({
         />
       </Field>
       <p className="finance-muted">
-        {tr(
+        {v.kind === "recurring" && v.frequency === "biweekly" ? tr(
+          "Los pagos quincenales vencen el 15 y el 30 de cada mes. En febrero, el segundo pago vence el último día. La fecha elegida se ajusta a la quincena correspondiente.",
+          "Payments are due on the 15th and 30th each month. In February, the second payment is due on the last day. The selected date is adjusted to its half of the month.",
+        ) : tr(
           "Selecciona la fecha del próximo pago pendiente. Si es mensual, se repetirá ese día de cada mes; si el mes es más corto, vencerá el último día.",
           "Choose the date of the next unpaid payment. Monthly payments repeat on that day; shorter months use their last day.",
         )}
